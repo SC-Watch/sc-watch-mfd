@@ -1,0 +1,14 @@
+SC Watch MFD
+
+The code in this repository is under the MIT licence in LICENSE.
+
+Builds of this program include the Star Citizen SDK crates sc-telemetry-client,
+sc-telemetry-proto and sc-field-catalog, and builds with the demo feature (the default)
+also sc-telemetry-mock, copyright Cloud Imperium Games, from https://github.com/cig-oss/starcitizen-sdk (tag sc-5.0.4). They are not
+covered by the MIT licence: the Star Citizen Developer Terms and Licence in
+LICENSES/LicenseRef-StarCitizen-Developer-Terms.txt applies to them, and so to any
+build that includes them. They are used unchanged, as dependencies.
+
+Star Citizen is a trademark of Cloud Imperium Games. This project is unofficial and
+independent. It is neither endorsed nor supported by Roberts Space Industries or
+Cloud Imperium Games.

@@ -1,1 +1,124 @@
-# sc-watch-mfd
+# SC Watch MFD
+
+A read-only multi-function display (MFD) for Star Citizen. It reads the game's local telemetry and
+shows flight, ship, weapons, navigation, pilot and game data on a second screen or a small monitor
+in a cockpit build.
+
+**This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space
+Industries or Cloud Imperium Games.**
+
+> **Status: early prototype.** It has been tested against the mock game server in CIG's SDK, not
+> yet against the live game.
+
+## What it does
+
+- Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
+  (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
+- Six pages, picked by the soft keys along the top or keys **1**–**6**:
+
+  | Key | Page | Shows |
+  |---|---|---|
+  | FLT | Flight | Speed, altitude, radar altitude, vertical speed, heading tape, G, fuel and boost, master mode, gear, IFCS settings |
+  | SHIP | Ship | Shield faces, hull, power to each system, doors, lights, gear, the ten warning lights |
+  | WPN | Weapons | Master mode, weapons and their state, preset, decoys and noise, weapon settings, warnings |
+  | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract |
+  | PLT | Pilot | Health, oxygen, hunger, thirst, body temperature, heart rate, environment, crime stat, balance |
+  | SYS | System | Game state, shard, connection, and with debug info on: frame times, VRAM, ping, server FPS |
+
+- **AUTO** (key **A**) picks the page from what you are doing: NAV in quantum travel, WPN in
+  combat, FLT in the pilot seat, SHIP in another seat, PLT on foot, SYS in the menus.
+- Labels, units, number formats and warning limits come from CIG's field catalog, the same one
+  CIG's StarDeck plugin uses.
+- Values turn amber or red when the catalog's limits say so (low fuel, low health, radiation).
+  **NO NEW DATA** appears when the game stops sending frames.
+
+## What it does not do
+
+- It **never sends commands to the game**. It has no buttons that act in the game, and nothing it
+  reads makes it do anything. (The telemetry service can accept actions the player starts, such as
+  toggling the gear; this prototype does not use that.)
+- It shows only what the game's telemetry gives: no radar contacts, other players, targets,
+  cargo or mining data.
+- It does not run on its own: Star Citizen must be running on the same computer with telemetry
+  turned on.
+
+## How it uses your data
+
+- It reads frames from the game on your own computer, and nothing else over the network. It
+  makes no other connections: no updates, analytics or crash reports.
+- It reads one value from your game profile, the telemetry passphrase, from
+  `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. To find that
+  folder it looks for Star Citizen in the list of running programs. It reads no other files.
+- It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
+- It writes no files and keeps no history: when you close it, nothing is left behind.
+
+## Set up the game
+
+1. In Star Citizen, open **Options > Comms, FOIP, VR & Head Tracking** and turn **Game Telemetry**
+   on. For the SYS page's performance figures, also turn **Game Telemetry Debug Info** on.
+2. Start SC Watch MFD. It finds the passphrase in your game profile: in the running game's folder,
+   or under `Program Files\Roberts Space Industries\StarCitizen` on any drive (or in the usual
+   Wine and Lutris prefixes on Linux).
+3. If it can't, paste the passphrase from the same options page into the box it shows, or start
+   it with `--game "D:\Games\StarCitizen"`. If you press **New Game Telemetry Passphrase** in the
+   game, the MFD reads your profile again every few seconds; if it doesn't pick up the new one,
+   paste it.
+
+You can also set the passphrase in the `SC_TELEMETRY_PASSPHRASE` environment variable.
+
+## Use
+
+```
+sc-watch-mfd [options]
+
+  --demo                 Play a made-up demo flight instead of connecting to the game.
+  --demo-at <seconds>    Start the demo this far into the flight (0-185).
+  --address <host:port>  Where the game's telemetry listens (default 127.0.0.1:2942).
+  --game <folder>        A Star Citizen folder to look in for the passphrase. Repeatable.
+  --page <name>          Stay on one page: flt, ship, wpn, nav, plt or sys.
+```
+
+`--demo` needs no game: it runs CIG's mock telemetry server inside the program with a three-minute
+flight (take-off, a fight, a quantum jump, landing) so you can try the display. The ships, places
+and contract in it are made up.
+
+## Build
+
+You need Rust 1.88 or later and `protoc`, the Protocol Buffers compiler, which CIG's SDK uses to
+build the API types.
+
+- Windows: download `protoc` from the
+  [Protocol Buffers releases](https://github.com/protocolbuffers/protobuf/releases), then put it
+  on your `PATH` or set `PROTOC` to its full path.
+- Debian or Ubuntu: `sudo apt install protobuf-compiler`
+- macOS: `brew install protobuf`
+
+```
+cargo build --release
+cargo run --release -- --demo
+```
+
+`cargo build --no-default-features` leaves out the demo and the mock server.
+
+Run the tests with `cargo test`; they include a round trip through CIG's mock server.
+
+## Support and privacy contact
+
+Report problems and ask questions, including about privacy, in this repository's
+[Issues](../../issues). Please don't paste your telemetry passphrase anywhere.
+
+## Licence
+
+SC Watch MFD's own code is under the [MIT licence](LICENSE).
+
+It is built with four crates from CIG's
+[Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk) (`sc-telemetry-client`,
+`sc-telemetry-proto`, `sc-field-catalog` and `sc-telemetry-mock`, tag `sc-5.0.4`), used unchanged.
+They are under the
+[Star Citizen Developer Terms and Licence](LICENSES/LicenseRef-StarCitizen-Developer-Terms.txt),
+so every build of this program is too. In short: free and non-commercial use only, for Star
+Citizen only. If you build or change this program, you accept those terms, which also require you
+to be 18 or older. See [NOTICE](NOTICE).
+
+Star Citizen, Squadron 42, Roberts Space Industries, Cloud Imperium and related names and logos
+are trademarks of Cloud Imperium Games. This project uses no game art or logos.

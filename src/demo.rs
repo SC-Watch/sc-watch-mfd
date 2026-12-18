@@ -1,0 +1,604 @@
+//! A made-up three-minute flight, served through the SDK's mock server, to try the MFD without
+//! the game: walk to the ship, power up, take off, boost, fight, quantum travel, land, walk off.
+//! The places, ship and weapons are invented.
+
+use std::f64::consts::TAU;
+
+use sc_telemetry_proto::v1::{
+    ActorContract, ActorCrewRole, ActorEnvironment, ActorFrame, ActorLocation, ActorLocomotionState,
+    ActorOperatorMode, ActorState, ActorVitals, Availability, ContractDetails, ContractObjective,
+    Countermeasures, EventsFrame, FrameHeader, GameDebugInfo, GameEvent, GameFrame, GameState, Gauge,
+    LocationName, NetworkStats, QuantumTravelState, ServerPerformance, TelemetryStreamResponse,
+    VehicleAnnunciator, VehicleComponentDeploymentState, VehicleDoorState, VehicleFlight,
+    VehicleFlightInstruments, VehicleFlightSettings, VehicleFlightState, VehicleFrame, VehicleMasterMode,
+    VehicleMasterModeState, VehiclePowerState, VehicleQuantumTravel, VehicleShields, VehicleState,
+    VehicleThrusterBoost, VehicleType, VideoMemory, WeaponState, WeaponsFrame, WeaponsSettings,
+    countermeasures::CountermeasureType, game_event::GameEventType, vehicle_annunciator::AnnunciatorState,
+    vehicle_door_state::DoorLockState, vehicle_door_state::DoorOpenState,
+};
+
+/// Frames a second, as the game sends by default.
+pub const HZ: f64 = 20.0;
+/// The length of the flight, in seconds.
+pub const LENGTH: f64 = 185.0;
+/// The passphrase the demo server asks for.
+pub const PASSPHRASE: &str = "demo-passphrase";
+
+const START_UNIX_MS: i64 = 1_798_000_000_000;
+
+// The timeline, in seconds.
+const SIT: f64 = 8.0;
+const LIFT: f64 = 16.0;
+const SPACE: f64 = 62.0;
+const FIGHT: (f64, f64) = (64.0, 95.0);
+const ALIGN: f64 = 98.0;
+const JUMP: f64 = 106.0;
+const ARRIVE: f64 = 130.0;
+const REENTER: f64 = 142.0;
+const TOUCH: f64 = 170.0;
+const STAND: f64 = 175.0;
+
+/// Every frame of the flight from `from` seconds on.
+pub fn frames(from: f64) -> Vec<TelemetryStreamResponse> {
+    let first = (from.clamp(0.0, LENGTH) * HZ) as u64;
+    let last = (LENGTH * HZ) as u64;
+    (first..=last)
+        .map(|i| frame(i as f64 / HZ, i + 1, i == first))
+        .collect()
+}
+
+/// The frame at `t` seconds into the flight, in the middle of a stream.
+#[cfg(test)]
+pub fn frame_at(t: f64, sequence: u64) -> TelemetryStreamResponse {
+    frame(t, sequence, false)
+}
+
+/// The game sends each client the contract details in its first frame, so `opens_stream` adds them.
+fn frame(t: f64, sequence: u64, opens_stream: bool) -> TelemetryStreamResponse {
+    let seated = (SIT..STAND).contains(&t);
+    TelemetryStreamResponse {
+        header: Some(FrameHeader {
+            sequence,
+            game_time_unix_ms: START_UNIX_MS + (t * 1000.0) as i64,
+        }),
+        game: Some(game(t)),
+        actor: Some(actor(t, seated, opens_stream)),
+        vehicle: seated.then(|| VehicleFrame {
+            state: Some(vehicle(t)),
+        }),
+        weapons: (seated && t >= 11.0).then(|| weapons(t)),
+        events: events(t),
+        ..TelemetryStreamResponse::default()
+    }
+}
+
+fn game(t: f64) -> GameFrame {
+    let wobble = (t * 1.7).sin() as f32;
+    GameFrame {
+        state: GameState::InGame as i32,
+        menu_open: false,
+        game_mode: "SC_Default".to_owned(),
+        debug: Some(GameDebugInfo {
+            fps: 61.0 + 3.0 * wobble,
+            frame_time_ms: 16.4 - 0.8 * wobble,
+            main_thread_ms: 11.2 + wobble,
+            render_thread_ms: 9.1 - 0.5 * wobble,
+            gpu_ms: Some(12.3 + 0.7 * wobble),
+            vram: Some(VideoMemory {
+                used_mb: 9_420,
+                budget_mb: 15_800,
+            }),
+            network: Some(NetworkStats {
+                ping_ms: 41.0 + 4.0 * (t * 0.6).sin() as f32,
+                packet_loss_percent: 0.0,
+                bits_per_second_in: 1_850_000,
+                bits_per_second_out: 240_000,
+            }),
+            server: Some(ServerPerformance {
+                fps: 28.0 + (t * 0.3).sin() as f32,
+                min_frame_time_ms: 31.0,
+                max_frame_time_ms: 44.0,
+                hitch_count: 2,
+            }),
+            universe_time_unix_ms: START_UNIX_MS * 3 + (t * 6000.0) as i64,
+            shard_id: Some("demo-shard-007".to_owned()),
+            shard_name: Some("Demo Shard 007".to_owned()),
+        }),
+    }
+}
+
+fn place(id: &str, name: &str) -> LocationName {
+    LocationName {
+        id: id.to_owned(),
+        display_name: name.to_owned(),
+    }
+}
+
+fn location(t: f64) -> ActorLocation {
+    let system = place("kestrel", "Kestrel System");
+    let (hierarchy, jurisdiction, armistice) = if t < LIFT + 4.0 {
+        let planet = place("kestrel_2", "Kestrel II");
+        let city = place("harbor_city", "Harbor City");
+        let port = place("harbor_spaceport", "Harbor Spaceport");
+        (
+            vec![system, planet, city, port],
+            Some(place("kestrel_sec", "Kestrel Security")),
+            true,
+        )
+    } else if t < ALIGN {
+        (
+            vec![system, place("kestrel_2", "Kestrel II")],
+            Some(place("kestrel_sec", "Kestrel Security")),
+            false,
+        )
+    } else if t < ARRIVE {
+        (vec![system], None, false)
+    } else if t < TOUCH - 6.0 {
+        (
+            vec![system, place("kestrel_3", "Kestrel III")],
+            Some(place("frontier", "Frontier Authority")),
+            false,
+        )
+    } else {
+        let planet = place("kestrel_3", "Kestrel III");
+        let outpost = place("dustfall", "Dustfall Outpost");
+        (
+            vec![system, planet, outpost],
+            Some(place("frontier", "Frontier Authority")),
+            t >= TOUCH,
+        )
+    };
+    ActorLocation {
+        hierarchy,
+        jurisdiction,
+        armistice_zone: armistice,
+    }
+}
+
+fn contract(t: f64, opens_stream: bool) -> ActorContract {
+    // The game sends the details once per revision to each client; here, in the first second of
+    // each revision and in the first frame of a stream.
+    let (revision, since, done, objective) = if t < ARRIVE + 5.0 {
+        (1, 0.0, 1, "Fly the cargo to Kestrel III")
+    } else {
+        (2, ARRIVE + 5.0, 2, "Land at Dustfall Outpost")
+    };
+    let details = (opens_stream || t - since < 1.0).then(|| ContractDetails {
+        contract_id: "demo_delivery".to_owned(),
+        title: "Medical supplies for Dustfall".to_owned(),
+        giver_name: "Harbor Logistics".to_owned(),
+        current_objective: Some(ContractObjective {
+            text: objective.to_owned(),
+        }),
+        objectives_completed: done,
+        objectives_total: 3,
+        ends_at_unix_ms: Some(START_UNIX_MS + 25 * 60 * 1000),
+    });
+    ActorContract { revision, details }
+}
+
+fn actor(t: f64, seated: bool, opens_stream: bool) -> ActorFrame {
+    let fighting = (FIGHT.0..FIGHT.1).contains(&t);
+    let operator = if !seated {
+        None
+    } else if fighting {
+        Some(ActorOperatorMode::Combat)
+    } else if (ALIGN - 3.0..ARRIVE + 4.0).contains(&t) {
+        Some(ActorOperatorMode::QuantumNavigation)
+    } else if t < 10.0 {
+        Some(ActorOperatorMode::Inactive)
+    } else {
+        Some(ActorOperatorMode::Flight)
+    };
+    let in_space = (SPACE..REENTER).contains(&t);
+    ActorFrame {
+        vitals: Some(ActorVitals {
+            health: Some(Gauge {
+                current: if t > 80.0 { 92.0 } else { 100.0 },
+                max: 100.0,
+            }),
+            oxygen: Some(Gauge {
+                current: 0.98,
+                max: 1.0,
+            }),
+            hunger: Some(Gauge {
+                current: 81.0 - (t / 60.0) as f32,
+                max: 100.0,
+            }),
+            thirst: Some(Gauge {
+                current: 64.0 - (t / 40.0) as f32,
+                max: 100.0,
+            }),
+            body_temperature: Some(Gauge {
+                current: 36.9,
+                max: 100.0,
+            }),
+            heart_rate: if fighting {
+                112.0 + 6.0 * (t * 2.0).sin() as f32
+            } else {
+                74.0
+            },
+            gravity: if in_space { 0.0 } else { 1.0 },
+            pressure: 1.0,
+            intoxication_level: 0,
+        }),
+        state: Some(ActorState {
+            locomotion: if seated {
+                ActorLocomotionState::Seated
+            } else {
+                ActorLocomotionState::OnFoot
+            } as i32,
+            crew_role: if seated { ActorCrewRole::Pilot as i32 } else { 0 },
+            seat_name: if seated {
+                "Pilot seat".to_owned()
+            } else {
+                String::new()
+            },
+            uec_balance: 125_400,
+            operator_mode: operator.map(|m| m as i32),
+            location: Some(location(t)),
+            tracked_contract: Some(contract(t, opens_stream)),
+            crime_stat: 0,
+            player_name: "DemoPilot".to_owned(),
+        }),
+        environment: Some(ActorEnvironment {
+            external_temperature: if in_space {
+                -220.0
+            } else if t < SPACE {
+                24.0
+            } else {
+                41.0
+            },
+            ambient_radiation_rate: 0.02,
+            breathable_atmosphere: !in_space,
+        }),
+    }
+}
+
+fn events(t: f64) -> Option<EventsFrame> {
+    let step = 1.0 / HZ;
+    let happened = |at: f64| t >= at && t - step < at;
+    let mut events = Vec::new();
+    if t < step {
+        events.push(GameEventType::ActorSpawn);
+    }
+    if happened(SIT) {
+        events.push(GameEventType::ActorEnterSeat);
+    }
+    if happened(STAND) {
+        events.push(GameEventType::ActorLeaveSeat);
+    }
+    (!events.is_empty()).then(|| EventsFrame {
+        events: events
+            .into_iter()
+            .map(|e| GameEvent { r#type: e as i32 })
+            .collect(),
+    })
+}
+
+/// 0 before `a`, 1 after `b`, smooth in between.
+fn ramp(t: f64, a: f64, b: f64) -> f64 {
+    let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+fn altitude(t: f64) -> f64 {
+    if t < REENTER {
+        1_800.0 * ramp(t, LIFT, 45.0) + 10_200.0 * ramp(t, 45.0, SPACE)
+    } else {
+        15_000.0 * (1.0 - ramp(t, REENTER, TOUCH))
+    }
+}
+
+fn speed(t: f64) -> f64 {
+    if t < ALIGN {
+        180.0 * ramp(t, LIFT, 30.0) + 220.0 * ramp(t, 30.0, 33.0) - 180.0 * ramp(t, 40.0, 46.0)
+            + 60.0 * ramp(t, FIGHT.0, FIGHT.0 + 4.0) * (1.0 + (t * 0.8).sin())
+            - 220.0 * ramp(t, FIGHT.1, ALIGN)
+    } else if t < ARRIVE {
+        0.0
+    } else {
+        320.0 * ramp(t, ARRIVE + 2.0, REENTER) * (1.0 - ramp(t, 155.0, TOUCH))
+    }
+}
+
+fn deployment(t: f64, retract: (f64, f64), deploy: (f64, f64)) -> VehicleComponentDeploymentState {
+    use VehicleComponentDeploymentState as D;
+    if t < retract.0 || t >= deploy.1 {
+        D::Deployed
+    } else if t < retract.1 {
+        D::Retracting
+    } else if t < deploy.0 {
+        D::Retracted
+    } else {
+        D::Deploying
+    }
+}
+
+fn on(enabled: bool, active: bool) -> Option<Availability> {
+    Some(Availability { enabled, active })
+}
+
+fn vehicle(t: f64) -> VehicleState {
+    let powered = (9.0..TOUCH + 2.0).contains(&t);
+    let engines = (10.0..TOUCH + 2.0).contains(&t);
+    let in_space = (SPACE..REENTER).contains(&t);
+    let alt = altitude(t);
+    let dt = 0.25;
+    let vsi = (altitude(t + dt) - altitude(t - dt)) / (2.0 * dt);
+    let boosting = (30.0..40.0).contains(&t) || (86.0..89.0).contains(&t);
+    let reserves = 1.0 - 0.85 * ramp(t, 30.0, 40.0) + 0.85 * ramp(t, 41.0, 60.0) - 0.3 * ramp(t, 86.0, 89.0)
+        + 0.3 * ramp(t, 90.0, 100.0);
+    let g = if boosting {
+        3.6 + 0.4 * (t * 3.0).sin()
+    } else {
+        1.0 + 0.6 * ramp(t, LIFT, 20.0) * (t * 0.7).sin().abs()
+    };
+    let fighting = (FIGHT.0..FIGHT.1).contains(&t);
+    let hit = ramp(t, 70.0, 80.0);
+    let shield_drop =
+        |face: f64| (1.0 - face * hit + 0.9 * face * ramp(t, 88.0, 120.0)).clamp(0.0, 1.0) as f32;
+    let flash = |from: f64, to: f64, state: AnnunciatorState| {
+        if (from..to).contains(&t) {
+            state
+        } else {
+            AnnunciatorState::Nominal
+        }
+    };
+    let ann = |state: AnnunciatorState| (if powered { state } else { AnnunciatorState::Off }) as i32;
+    let qt_state = if t < 11.0 {
+        QuantumTravelState::Off
+    } else if t < ALIGN {
+        QuantumTravelState::Idle
+    } else if t < JUMP {
+        QuantumTravelState::Aligning
+    } else if t < ARRIVE {
+        QuantumTravelState::Traveling
+    } else if t < ARRIVE + 8.0 {
+        QuantumTravelState::Cooldown
+    } else {
+        QuantumTravelState::Idle
+    };
+    let travelling = qt_state == QuantumTravelState::Traveling;
+    let left = 1.0 - ramp(t, JUMP, ARRIVE);
+    VehicleState {
+        name: "Demo Starfarer Mk II".to_owned(),
+        class_name: "DEMO_Starfarer_MkII".to_owned(),
+        manufacturer: "Demo Shipworks".to_owned(),
+        r#type: VehicleType::Spaceship as i32,
+        lights_enabled: powered && !in_space,
+        doors: Some(VehicleDoorState {
+            open_state: if !(11.0..=TOUCH + 1.0).contains(&t) {
+                DoorOpenState::Opened
+            } else {
+                DoorOpenState::Closed
+            } as i32,
+            lock_state: if (12.0..TOUCH).contains(&t) {
+                DoorLockState::Locked
+            } else {
+                DoorLockState::Unlocked
+            } as i32,
+        }),
+        annunciators: Some(VehicleAnnunciator {
+            pwr: ann(AnnunciatorState::Nominal),
+            wpn: ann(flash(76.0, 84.0, AnnunciatorState::MinorOn)),
+            thr: ann(AnnunciatorState::Nominal),
+            shld: ann(flash(72.0, 92.0, AnnunciatorState::MinorFlashing)),
+            cool: ann(flash(36.0, 42.0, AnnunciatorState::MinorOn)),
+            qdrv: ann(flash(ARRIVE, ARRIVE + 8.0, AnnunciatorState::MinorOn)),
+            radr: ann(AnnunciatorState::Nominal),
+            prox: ann(flash(TOUCH - 5.0, TOUCH, AnnunciatorState::MinorFlashing)),
+            hit: ann(flash(70.0, 80.0, AnnunciatorState::MajorFlashing)),
+            misl: ann(flash(76.0, 80.0, AnnunciatorState::MajorFlashing)),
+        }),
+        flight: Some(VehicleFlight {
+            state: Some(VehicleFlightState {
+                is_landed: !(LIFT..TOUCH).contains(&t),
+                gear: Some(deployment(t, (LIFT - 1.0, LIFT + 1.0), (TOUCH - 7.0, TOUCH - 5.0)) as i32),
+                vtol: Some(deployment(t, (LIFT + 4.0, LIFT + 6.0), (TOUCH - 12.0, TOUCH - 10.0)) as i32),
+                transformation: None,
+            }),
+            settings: Some(VehicleFlightSettings {
+                ifcs_coupled: on(true, true),
+                ifcs_esp: on(true, fighting),
+                ifcs_gravity_compensation: on(true, true),
+                ifcs_g_safe: on(true, !boosting),
+                ifcs_cruise_mode: on(true, (46.0..58.0).contains(&t)),
+                ifcs_spacebreak_enables_boost: false,
+                ifcs_speed_limiter: on(true, !fighting),
+                ifcs_proximity_assist: on(true, !in_space),
+                ifcs_proximity_assist_landing: on(true, true),
+                ifcs_stability: on(true, true),
+                ifcs_core: on(true, engines),
+                ifcs_wind_compensation: on(true, !in_space),
+                ifcs_command_behaviour: on(false, false),
+                advanced_hud_enabled_scm: true,
+                advanced_hud_enabled_nav: true,
+                advanced_hud_labels: true,
+                course_prediction: false,
+                ifcs_g_safe_disabled_by_boost: true,
+                flight_light_amplification: false,
+            }),
+            instruments: Some(VehicleFlightInstruments {
+                speed: speed(t).max(0.0) as f32,
+                hydrogen_fuel: if engines {
+                    (0.96 - 0.25 * ramp(t, LIFT, LENGTH)) as f32
+                } else {
+                    0.0
+                },
+                quantum_fuel: Some((1.0 - 0.38 * ramp(t, JUMP, ARRIVE)) as f32),
+                g_meter: Some(Gauge {
+                    current: g as f32,
+                    max: if t > 30.0 { 4.0 } else { g.max(1.6) as f32 },
+                }),
+                boost: Some(VehicleThrusterBoost {
+                    engaged: boosting,
+                    output: if boosting { 0.9 } else { 0.0 },
+                    reserves: reserves.clamp(0.0, 1.0) as f32,
+                    critical: reserves < 0.2,
+                }),
+                altitude: (!in_space).then_some(alt as f32),
+                radar_altitude: if in_space { 0.0 } else { (alt * 0.97) as f32 },
+                vertical_speed_indicator: if in_space { 0.0 } else { vsi as f32 },
+                atmospheric_density: if in_space {
+                    0.0
+                } else {
+                    (1.2 * (-alt / 8_000.0).exp()) as f32
+                },
+                heading: (80.0 + 50.0 * (TAU * t / 90.0).sin()).rem_euclid(360.0) as f32,
+            }),
+        }),
+        power: Some(VehiclePowerState {
+            powerplants: powered,
+            engines,
+            weapons: powered && t >= 11.0,
+            coolers: powered,
+            life_support: powered,
+            gravity_generators: powered,
+            sensors: powered,
+            shield_generators: powered && t >= 11.0,
+            shield_emitters: powered && t >= 11.0,
+        }),
+        shields: Some(VehicleShields {
+            level: if powered && t >= 11.0 {
+                (1.0 - 0.45 * hit + 0.4 * ramp(t, 88.0, 120.0)) as f32
+            } else {
+                0.0
+            },
+            faces: if powered && t >= 11.0 {
+                vec![
+                    shield_drop(0.7),
+                    shield_drop(0.2),
+                    shield_drop(0.5),
+                    shield_drop(0.1),
+                ]
+            } else {
+                vec![0.0; 4]
+            },
+        }),
+        health: Some((1.0 - 0.14 * ramp(t, 74.0, 80.0)) as f32),
+        master_mode: Some(VehicleMasterModeState {
+            mode: if (SPACE..FIGHT.1).contains(&t) {
+                VehicleMasterMode::Scm
+            } else {
+                VehicleMasterMode::Navigation
+            } as i32,
+            spooled: !((SPACE..SPACE + 2.0).contains(&t) || (FIGHT.1..FIGHT.1 + 2.0).contains(&t)),
+        }),
+        quantum_travel: Some(VehicleQuantumTravel {
+            state: qt_state as i32,
+            spool_ratio: ramp(t, ALIGN, ALIGN + 4.0) as f32,
+            calibration_ratio: ramp(t, ALIGN + 2.0, JUMP) as f32,
+            destination: (ALIGN..ARRIVE)
+                .contains(&t)
+                .then(|| place("kestrel_3", "Kestrel III")),
+            eta_seconds: travelling.then_some((ARRIVE - t) as f32),
+            remaining_distance_m: travelling.then_some(3.4e9 * left),
+        }),
+    }
+}
+
+fn weapons(t: f64) -> WeaponsFrame {
+    let scm = (SPACE..FIGHT.1).contains(&t);
+    let gun = |name: &str, ready: bool| WeaponState {
+        name: name.to_owned(),
+        is_powered: true,
+        ready_to_fire: ready,
+        contained_in_preset: true,
+    };
+    let overheated = (82.0..86.0).contains(&t);
+    let decoys = 24 - (4.0 * ramp(t, 76.0, 80.0)).round() as u32;
+    WeaponsFrame {
+        settings: Some(WeaponsSettings {
+            fallback_convergence_distance: true,
+            magnified_ui: false,
+            precision_lines: true,
+            staggered_fire: false,
+            use_lag_pips: true,
+            use_single_pips: false,
+            use_fading_pips: true,
+            gimbals_locked: false,
+        }),
+        preset_index: 0,
+        preset_name: "All Weapons".to_owned(),
+        weapons: vec![
+            gun("Demo Laser Repeater S3", scm),
+            gun("Demo Laser Repeater S3", scm),
+            gun("Demo Mass Driver S2", scm && !overheated),
+            gun("Demo Mass Driver S2", scm && !overheated),
+        ],
+        countermeasures: vec![
+            Countermeasures {
+                r#type: CountermeasureType::Decoy as i32,
+                amount: decoys,
+            },
+            Countermeasures {
+                r#type: CountermeasureType::Noise as i32,
+                amount: 12,
+            },
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_flight_runs_from_foot_to_seat_and_back() {
+        let all = frames(0.0);
+        assert_eq!(all.len(), (LENGTH * HZ) as usize + 1);
+        assert!(all.first().expect("frames").vehicle.is_none());
+        assert!(all[(20.0 * HZ) as usize].vehicle.is_some());
+        assert!(all.last().expect("frames").vehicle.is_none());
+        let seq: Vec<u64> = all.iter().map(|f| f.header.expect("header").sequence).collect();
+        assert!(seq.windows(2).all(|w| w[1] == w[0] + 1));
+    }
+
+    #[test]
+    fn each_event_comes_once() {
+        let count = |kind: GameEventType| {
+            frames(0.0)
+                .iter()
+                .filter_map(|f| f.events.as_ref())
+                .flat_map(|e| &e.events)
+                .filter(|e| e.r#type == kind as i32)
+                .count()
+        };
+        assert_eq!(count(GameEventType::ActorSpawn), 1);
+        assert_eq!(count(GameEventType::ActorEnterSeat), 1);
+        assert_eq!(count(GameEventType::ActorLeaveSeat), 1);
+    }
+
+    #[test]
+    fn a_late_start_skips_ahead() {
+        let later = frames(100.0);
+        assert_eq!(
+            later.first().and_then(|f| f.header).map(|h| h.sequence),
+            Some(2001)
+        );
+    }
+
+    #[test]
+    fn a_stream_opens_with_the_contract_details() {
+        let details = |f: &TelemetryStreamResponse| {
+            f.actor
+                .as_ref()?
+                .state
+                .as_ref()?
+                .tracked_contract
+                .as_ref()?
+                .details
+                .clone()
+        };
+        let later = frames(100.0);
+        assert!(
+            details(&later[0]).is_some(),
+            "the first frame carries the details"
+        );
+        assert!(
+            details(&later[1]).is_none(),
+            "later frames of the same revision don't"
+        );
+    }
+}

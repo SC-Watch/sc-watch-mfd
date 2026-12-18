@@ -1,0 +1,156 @@
+//! SC Watch MFD: a read-only multi-function display for Star Citizen's telemetry.
+//!
+//! This project is unofficial and independent. It is neither endorsed nor supported by
+//! Roberts Space Industries or Cloud Imperium Games.
+
+mod app;
+#[cfg_attr(not(feature = "demo"), allow(dead_code))]
+mod demo;
+mod link;
+mod pages;
+mod profile;
+mod read;
+mod theme;
+mod widgets;
+
+use std::path::PathBuf;
+
+use eframe::egui;
+
+const DEFAULT_ADDR: &str = "127.0.0.1:2942";
+
+const HELP: &str = "\
+SC Watch MFD: a read-only display for Star Citizen's telemetry.
+
+Usage: sc-watch-mfd [options]
+
+Options:
+  --demo               Play a made-up demo flight instead of connecting to the game.
+  --demo-at <seconds>  Start the demo this far into the flight (0-185).
+  --address <host:port>
+                       Where the game's telemetry server listens (default 127.0.0.1:2942).
+  --game <folder>      A Star Citizen folder (StarCitizen or a channel such as LIVE) to look
+                       in for the passphrase. Can be given more than once.
+  --page <name>        Start on a page and stay there: flt, ship, wpn, nav, plt or sys.
+                       Without it the MFD picks the page from what you are doing.
+  -h, --help           Show this help.
+  -V, --version        Show the version.
+
+The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
+Keys: 1-6 pick a page, A goes back to automatic.
+
+This project is unofficial and independent. It is neither endorsed nor supported by
+Roberts Space Industries or Cloud Imperium Games.";
+
+struct Args {
+    settings: app::Settings,
+    help: bool,
+    version: bool,
+}
+
+fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
+    let mut parsed = Args {
+        settings: app::Settings {
+            addr: DEFAULT_ADDR.to_owned(),
+            game_folders: Vec::new(),
+            page: None,
+            demo: None,
+        },
+        help: false,
+        version: false,
+    };
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
+        match arg.as_str() {
+            "--demo" => parsed.settings.demo = Some(parsed.settings.demo.unwrap_or(0.0)),
+            "--demo-at" => {
+                let text = value("--demo-at")?;
+                let at: f64 = text
+                    .parse()
+                    .map_err(|_| format!("--demo-at: `{text}` is not a number of seconds"))?;
+                parsed.settings.demo = Some(at.clamp(0.0, demo::LENGTH));
+            }
+            "--address" => parsed.settings.addr = value("--address")?,
+            "--game" => parsed.settings.game_folders.push(PathBuf::from(value("--game")?)),
+            "--page" => {
+                let text = value("--page")?;
+                parsed.settings.page =
+                    Some(pages::Page::parse(&text).ok_or_else(|| format!("--page: no page `{text}`"))?);
+            }
+            "-h" | "--help" => parsed.help = true,
+            "-V" | "--version" => parsed.version = true,
+            other => return Err(format!("unknown option `{other}`")),
+        }
+    }
+    if cfg!(not(feature = "demo")) && parsed.settings.demo.is_some() {
+        return Err("this build has no demo: it was built without the `demo` feature".to_owned());
+    }
+    Ok(parsed)
+}
+
+fn main() -> eframe::Result {
+    let args = match parse(std::env::args().skip(1)) {
+        Ok(args) => args,
+        Err(e) => {
+            eprintln!("sc-watch-mfd: {e}\n\n{HELP}");
+            std::process::exit(2);
+        }
+    };
+    if args.help {
+        println!("{HELP}");
+        return Ok(());
+    }
+    if args.version {
+        println!("sc-watch-mfd {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("SC Watch MFD")
+            .with_inner_size([840.0, 620.0])
+            .with_min_inner_size([680.0, 520.0]),
+        ..Default::default()
+    };
+    let settings = args.settings;
+    eframe::run_native(
+        "SC Watch MFD",
+        options,
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, settings)))),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Result<Args, String> {
+        parse(list.iter().map(|s| (*s).to_owned()))
+    }
+
+    #[test]
+    fn defaults_connect_to_the_local_game() {
+        let parsed = args(&[]).expect("no options is fine");
+        assert_eq!(parsed.settings.addr, DEFAULT_ADDR);
+        assert_eq!(parsed.settings.demo, None);
+        assert_eq!(parsed.settings.page, None);
+    }
+
+    #[test]
+    fn options_parse() {
+        let parsed = args(&["--demo-at", "100", "--page", "nav", "--game", "D:/StarCitizen"]).expect("valid");
+        assert_eq!(parsed.settings.demo, Some(100.0));
+        assert_eq!(parsed.settings.page, Some(pages::Page::Nav));
+        assert_eq!(
+            parsed.settings.game_folders,
+            vec![PathBuf::from("D:/StarCitizen")]
+        );
+    }
+
+    #[test]
+    fn bad_options_are_refused() {
+        assert!(args(&["--page", "radar"]).is_err());
+        assert!(args(&["--demo-at", "soon"]).is_err());
+        assert!(args(&["--address"]).is_err());
+        assert!(args(&["--fast"]).is_err());
+    }
+}
