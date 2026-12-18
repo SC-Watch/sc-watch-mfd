@@ -3,6 +3,7 @@
 //! This project is unofficial and independent. It is neither endorsed nor supported by
 //! Roberts Space Industries or Cloud Imperium Games.
 
+mod actions;
 mod app;
 #[cfg_attr(not(feature = "demo"), allow(dead_code))]
 mod demo;
@@ -33,6 +34,10 @@ Options:
                        in for the passphrase. Can be given more than once.
   --page <name>        Start on a page and stay there: flt, ship, wpn, nav, plt or sys.
                        Without it the MFD picks the page from what you are doing.
+  --list-actions       Ask the game which actions apps may trigger, print the list and save
+                       it, then quit (no window). It triggers nothing.
+  --out <file>         Where --list-actions saves the list: Markdown, or CSV for a .csv name.
+                       Default: triggerable-actions-<date>.md in the current folder.
   -h, --help           Show this help.
   -V, --version        Show the version.
 
@@ -44,6 +49,9 @@ Roberts Space Industries or Cloud Imperium Games.";
 
 struct Args {
     settings: app::Settings,
+    /// `--list-actions`: save the game's action list and quit, with no window.
+    list_actions: bool,
+    out: Option<PathBuf>,
     help: bool,
     version: bool,
 }
@@ -56,6 +64,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             page: None,
             demo: None,
         },
+        list_actions: false,
+        out: None,
         help: false,
         version: false,
     };
@@ -77,10 +87,15 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 parsed.settings.page =
                     Some(pages::Page::parse(&text).ok_or_else(|| format!("--page: no page `{text}`"))?);
             }
+            "--list-actions" => parsed.list_actions = true,
+            "--out" => parsed.out = Some(PathBuf::from(value("--out")?)),
             "-h" | "--help" => parsed.help = true,
             "-V" | "--version" => parsed.version = true,
             other => return Err(format!("unknown option `{other}`")),
         }
+    }
+    if parsed.out.is_some() && !parsed.list_actions {
+        return Err("--out goes with --list-actions".to_owned());
     }
     if cfg!(not(feature = "demo")) && parsed.settings.demo.is_some() {
         return Err("this build has no demo: it was built without the `demo` feature".to_owned());
@@ -102,6 +117,14 @@ fn main() -> eframe::Result {
     }
     if args.version {
         println!("sc-watch-mfd {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.list_actions {
+        let s = &args.settings;
+        if let Err(e) = actions::run(&s.addr, &s.game_folders, args.out, s.demo.is_some()) {
+            eprintln!("sc-watch-mfd: {e}");
+            std::process::exit(1);
+        }
         return Ok(());
     }
     let options = eframe::NativeOptions {
@@ -143,6 +166,17 @@ mod tests {
         assert_eq!(
             parsed.settings.game_folders,
             vec![PathBuf::from("D:/StarCitizen")]
+        );
+    }
+
+    #[test]
+    fn list_actions_takes_an_output_file() {
+        let parsed = args(&["--list-actions", "--out", "actions.csv"]).expect("valid");
+        assert!(parsed.list_actions);
+        assert_eq!(parsed.out, Some(PathBuf::from("actions.csv")));
+        assert!(
+            args(&["--out", "actions.csv"]).is_err(),
+            "--out alone means nothing"
         );
     }
 

@@ -50,7 +50,8 @@ Industries or Cloud Imperium Games.**
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. To find that
   folder it looks for Star Citizen in the list of running programs. It reads no other files.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
-- It writes no files and keeps no history: when you close it, nothing is left behind.
+- It writes no files and keeps no history, except the action list when you ask for it with
+  `--list-actions`.
 
 ## Set up the game
 
@@ -76,11 +77,29 @@ sc-watch-mfd [options]
   --address <host:port>  Where the game's telemetry listens (default 127.0.0.1:2942).
   --game <folder>        A Star Citizen folder to look in for the passphrase. Repeatable.
   --page <name>          Stay on one page: flt, ship, wpn, nav, plt or sys.
+  --list-actions         Save the list of actions the game lets apps trigger, then quit.
+  --out <file>           Where --list-actions saves it (Markdown, or CSV for a .csv name).
 ```
 
 `--demo` needs no game: it runs CIG's mock telemetry server inside the program with a three-minute
 flight (take-off, a fight, a quantum jump, landing) so you can try the display. The ships, places
 and contract in it are made up.
+
+## List the game's actions
+
+The game decides which actions apps may trigger, and the list can change with each release. To
+save it, start Star Citizen with **Game Telemetry** and **Game Telemetry Actions** on, then run:
+
+```
+sc-watch-mfd --list-actions
+```
+
+It prints the actions by category and saves them to `triggerable-actions-<date>.md` in the
+current folder (`--out actions.csv` for a spreadsheet). It only asks for the list; it triggers
+nothing. The SYS page also shows how many actions the game offered when the MFD connected.
+
+For a list without the game, CIG's StarDeck plugin keeps a snapshot of it in
+[`actions.toml`](https://github.com/cig-oss/sc-stardeck-plugin/blob/main/actions.toml).
 
 ## Build
 

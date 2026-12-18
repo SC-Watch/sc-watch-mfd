@@ -183,6 +183,7 @@ impl App {
             ),
             ("STATE", state),
             ("RATE", format!("{:.1} frames/s", self.rate)),
+            ("ACTIONS", actions_line(self.link.actions().as_deref())),
         ];
         if let Some(Source::Profile { file, .. }) = &self.link.source {
             lines.push(("PROFILE", file.display().to_string()));
@@ -267,6 +268,18 @@ impl App {
                 .font(mono(theme::SMALL))
                 .color(DIM),
         );
+    }
+}
+
+/// What the game offered when the session connected: the MFD lists actions, it doesn't send them.
+fn actions_line(actions: Option<&[sc_telemetry_proto::v1::TriggerableAction]>) -> String {
+    match actions {
+        None => "—".to_owned(),
+        Some([]) => "none offered (Game Telemetry Actions off?)".to_owned(),
+        Some(list) => {
+            let holdable = list.iter().filter(|a| a.holdable).count();
+            format!("{} offered, {holdable} holdable", list.len())
+        }
     }
 }
 

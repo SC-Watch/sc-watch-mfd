@@ -540,6 +540,47 @@ fn weapons(t: f64) -> WeaponsFrame {
     }
 }
 
+/// The actions the demo game offers: real names and categories, from the snapshot of the game's
+/// list in CIG's StarDeck plugin, and whether each is holdable.
+pub const ACTIONS: &[(&str, &str, bool)] = &[
+    ("v_lights", "lights_controller", false),
+    ("mobiglas", "player", false),
+    ("emote_wave", "player_emotes", false),
+    ("v_toggle_all_doors", "seat_general", false),
+    ("v_toggle_landing_system", "spaceship_movement", false),
+    ("v_ifcs_vector_decoupling_toggle", "spaceship_movement", false),
+    ("v_ifcs_speed_limiter_up", "spaceship_movement", true),
+    ("v_master_mode_set_nav", "spaceship_movement", false),
+    ("v_power_toggle", "spaceship_power", false),
+    ("v_toggle_qdrive_engagement", "spaceship_quantum", false),
+    ("v_invoke_ping", "spaceship_radar", true),
+];
+
+/// CIG's mock game server, playing the demo flight from `from` seconds on, again and again, and
+/// offering [`ACTIONS`]. Keep it alive for as long as it should serve.
+#[cfg(feature = "demo")]
+pub async fn server(from: f64) -> sc_telemetry_mock::MockServer {
+    use sc_telemetry_mock::{AfterFrames, ListActions, MockServer};
+    use sc_telemetry_proto::v1::TriggerableAction;
+    let actions = ACTIONS
+        .iter()
+        .map(|&(name, category, holdable)| TriggerableAction {
+            action_name: name.to_owned(),
+            category: category.to_owned(),
+            holdable,
+        })
+        .collect();
+    MockServer::builder()
+        .frames(frames(from))
+        .interval(std::time::Duration::from_secs_f64(1.0 / HZ))
+        .passphrase(PASSPHRASE)
+        // Ending the stream makes the client connect again and the flight start over.
+        .after_frames(AfterFrames::EndStream)
+        .list_actions(ListActions::Ok(actions))
+        .start()
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

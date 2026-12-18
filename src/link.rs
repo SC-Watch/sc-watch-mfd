@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use sc_telemetry_client::stream::{self, ConnectionStatus, Dial, GameTask, Receivers};
 use sc_telemetry_client::{Passphrase, TrackedContract};
-use sc_telemetry_proto::v1::TelemetryStreamResponse;
+use sc_telemetry_proto::v1::{TelemetryStreamResponse, TriggerableAction};
 
 use crate::profile;
 
@@ -32,6 +32,14 @@ impl Source {
             Source::Demo => "demo".to_owned(),
         }
     }
+}
+
+/// The passphrase in `SC_TELEMETRY_PASSPHRASE`, or `None` when the variable is unset or blank.
+pub fn from_environment() -> Option<Result<Option<Passphrase>, String>> {
+    let text = std::env::var("SC_TELEMETRY_PASSPHRASE")
+        .ok()
+        .filter(|t| !t.trim().is_empty())?;
+    Some(Passphrase::parse(&text).map_err(|e| format!("SC_TELEMETRY_PASSPHRASE: {e}.")))
 }
 
 /// How often to look in the profile again while there is no passphrase, or after the game
@@ -80,20 +88,7 @@ impl Link {
     /// Serves the demo flight from `from` seconds on, and connects to it.
     #[cfg(feature = "demo")]
     pub fn start_demo(&mut self, from: f64) {
-        use sc_telemetry_mock::{AfterFrames, MockServer};
-        let server = self.runtime.block_on(
-            MockServer::builder()
-                .frames(crate::demo::frames(from))
-                .interval(Duration::from_secs_f64(1.0 / crate::demo::HZ))
-                .passphrase(crate::demo::PASSPHRASE)
-                // Ending the stream makes the client connect again and the flight start over.
-                .after_frames(AfterFrames::EndStream)
-                .actions([
-                    ("v_toggle_landing_system", "spaceship_general"),
-                    ("v_lights", "spaceship_general"),
-                ])
-                .start(),
-        );
+        let server = self.runtime.block_on(crate::demo::server(from));
         self.addr = server.addr().to_string();
         self._demo = Some(server);
         let passphrase = Passphrase::parse(crate::demo::PASSPHRASE).ok().flatten();
@@ -102,15 +97,11 @@ impl Link {
 
     /// Uses the environment variable if set, else the player profile.
     pub fn connect_automatically(&mut self) {
-        let from_env = std::env::var("SC_TELEMETRY_PASSPHRASE").ok();
-        if let Some(text) = from_env.filter(|t| !t.trim().is_empty()) {
-            match Passphrase::parse(&text) {
-                Ok(passphrase) => self.connect(passphrase, Source::Environment, false),
-                Err(e) => self.problem = Some(format!("SC_TELEMETRY_PASSPHRASE: {e}.")),
-            }
-            return;
+        match from_environment() {
+            Some(Ok(passphrase)) => self.connect(passphrase, Source::Environment, false),
+            Some(Err(problem)) => self.problem = Some(problem),
+            None => self.look_in_profile(false),
         }
-        self.look_in_profile(false);
     }
 
     /// Connects with a passphrase the player typed.
@@ -184,6 +175,11 @@ impl Link {
             .map_or_else(ConnectionStatus::disconnected, |r| r.status.borrow().clone())
     }
 
+    /// The actions the game offered when this session connected, or `None` with no session.
+    pub fn actions(&self) -> Option<std::sync::Arc<[TriggerableAction]>> {
+        self.receivers.as_ref()?.actions.borrow().clone()
+    }
+
     pub fn frame(&self) -> Option<TelemetryStreamResponse> {
         self.receivers.as_ref()?.frames.borrow().clone()
     }
@@ -226,8 +222,11 @@ mod tests {
         let mut link = Link::new(String::new(), Vec::new());
         link.start_demo(0.0);
         assert_eq!(link.source, Some(Source::Demo));
-        assert!(eventually(&link, |l| l.status() == ConnectionStatus::Connected && l.frame().is_some()));
-        assert!(eventually(&link, |l| l.contract().is_some_and(|c| c.details.is_some())));
+        assert!(eventually(&link, |l| l.status() == ConnectionStatus::Connected
+            && l.frame().is_some()));
+        assert!(eventually(&link, |l| l
+            .contract()
+            .is_some_and(|c| c.details.is_some())));
     }
 
     #[test]
