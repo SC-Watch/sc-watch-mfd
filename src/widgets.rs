@@ -1,21 +1,31 @@
-//! Instruments painted with egui: readouts, bars, switches, annunciator lamps, a heading tape
-//! and a shield plot. Each takes a fixed size, so pages line up like a cockpit display.
+//! Instruments painted with egui: readouts, pip bars, switches, annunciator lamps, a heading
+//! tape, a shield plot, list rows, a graph and the title bar. Each takes a fixed size, so pages
+//! line up like a cockpit display. All shapes are drawn here; none come from the game.
 
-use eframe::egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use std::sync::Arc;
+
+use eframe::egui::{
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Label, Painter, Pos2, Rect, RichText, Sense,
+    Shape, Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob, text::TextFormat, vec2,
+};
 use sc_field_catalog::NO_DATA;
 use sc_telemetry_proto::v1::vehicle_annunciator::AnnunciatorState;
 
 use crate::read::{Level, Reading, Switch};
-use crate::theme::{self, AMBER, BG, DIM, FAINT, GREEN, LINE, RED, mono};
+use crate::theme::{
+    self, AMBER, BG, BRIGHT, CYAN, FAINT, GREY, HATCH, LINE, MUTED, OFF, ON, ON_TRACK, PANEL, RED, ROUND,
+    ROW, STRIP, TEAL, mono, sans,
+};
 
 /// Whether flashing things are lit right now: twice a second.
 pub fn blink(ui: &Ui) -> bool {
     ui.ctx().input(|i| i.time).fract() < 0.5
 }
 
+/// The colour of a value at a level.
 pub fn level_colour(level: Level, lit: bool) -> Color32 {
     match level {
-        Level::Normal => GREEN,
+        Level::Normal => BRIGHT,
         Level::Warning => AMBER,
         Level::Danger => RED,
         Level::Critical if lit => RED,
@@ -23,22 +33,59 @@ pub fn level_colour(level: Level, lit: bool) -> Color32 {
     }
 }
 
-/// A heading for a group of instruments: dim text and a rule.
+/// The colour of a bar at a level: cyan when all is well.
+fn bar_colour(level: Level, lit: bool) -> Color32 {
+    match level {
+        Level::Normal => CYAN,
+        other => level_colour(other, lit),
+    }
+}
+
+/// Text laid out with extra space between the letters, as the game's titles are.
+pub fn spaced(painter: &Painter, text: &str, font: FontId, colour: Color32, spacing: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::default();
+    job.append(
+        text,
+        0.0,
+        TextFormat {
+            font_id: font,
+            color: colour,
+            extra_letter_spacing: spacing,
+            ..TextFormat::default()
+        },
+    );
+    painter.layout_job(job)
+}
+
+/// A heading for a group of instruments: a tab with a cut corner, and a rule to the right.
 pub fn section(ui: &mut Ui, title: &str) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, theme::SMALL + 6.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 19.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    let text = painter.text(
-        rect.left_center(),
-        Align2::LEFT_CENTER,
-        title,
-        mono(theme::SMALL),
-        DIM,
+    let galley = spaced(&painter, title, sans(theme::SMALL), BRIGHT, 1.5);
+    let tab_right = (rect.left() + galley.size().x + 24.0).min(rect.right());
+    let cut = 7.0;
+    painter.add(Shape::convex_polygon(
+        vec![
+            rect.left_top(),
+            pos2(tab_right - cut, rect.top()),
+            pos2(tab_right, rect.top() + cut),
+            pos2(tab_right, rect.bottom()),
+            rect.left_bottom(),
+        ],
+        STRIP,
+        Stroke::NONE,
+    ));
+    painter.line_segment([rect.left_top(), rect.left_bottom()], Stroke::new(2.0, CYAN));
+    painter.galley(
+        pos2(rect.left() + 9.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        BRIGHT,
     );
     painter.line_segment(
         [
-            pos2(text.right() + 6.0, rect.center().y),
-            pos2(rect.right(), rect.center().y),
+            pos2(tab_right, rect.bottom() - 0.5),
+            pos2(rect.right(), rect.bottom() - 0.5),
         ],
         Stroke::new(1.0, LINE),
     );
@@ -49,7 +96,13 @@ pub fn readout(ui: &mut Ui, width: f32, label: &str, reading: Option<&Reading>, 
     let height = theme::SMALL + 4.0 + size;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.text(rect.left_top(), Align2::LEFT_TOP, label, mono(theme::SMALL), DIM);
+    painter.text(
+        rect.left_top(),
+        Align2::LEFT_TOP,
+        label,
+        sans(theme::SMALL),
+        MUTED,
+    );
     let (text, colour) = match reading {
         Some(r) => (r.text.as_str(), level_colour(r.level, blink(ui))),
         None => (NO_DATA, FAINT),
@@ -57,9 +110,9 @@ pub fn readout(ui: &mut Ui, width: f32, label: &str, reading: Option<&Reading>, 
     painter.text(rect.left_bottom(), Align2::LEFT_BOTTOM, text, mono(size), colour);
 }
 
-/// A label and value on one line, with a bar under them filled to the reading's fraction.
+/// A label and value on one line, with a row of pips under them lit to the reading's fraction.
 pub fn bar(ui: &mut Ui, width: f32, label: &str, reading: Option<&Reading>) {
-    let height = theme::BODY + 12.0;
+    let height = theme::BODY + 13.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter_at(rect);
     let lit = blink(ui);
@@ -67,7 +120,13 @@ pub fn bar(ui: &mut Ui, width: f32, label: &str, reading: Option<&Reading>) {
         Some(r) => (r.text.as_str(), level_colour(r.level, lit)),
         None => (NO_DATA, FAINT),
     };
-    painter.text(rect.left_top(), Align2::LEFT_TOP, label, mono(theme::SMALL), DIM);
+    painter.text(
+        rect.left_top(),
+        Align2::LEFT_TOP,
+        label,
+        sans(theme::SMALL),
+        MUTED,
+    );
     painter.text(
         rect.right_top(),
         Align2::RIGHT_TOP,
@@ -75,93 +134,124 @@ pub fn bar(ui: &mut Ui, width: f32, label: &str, reading: Option<&Reading>) {
         mono(theme::BODY),
         colour,
     );
-    let track = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 6.0), rect.right_bottom());
-    painter.rect_filled(track, CornerRadius::ZERO, FAINT);
-    if let Some(fraction) = reading.and_then(|r| r.fraction) {
-        #[allow(clippy::cast_possible_truncation)]
-        let fraction = fraction.clamp(0.0, 1.0) as f32;
-        let fill = Rect::from_min_size(track.min, vec2(track.width() * fraction, track.height()));
-        painter.rect_filled(fill, CornerRadius::ZERO, colour);
+    let track = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 7.0), rect.right_bottom());
+    let fill = reading.map_or(FAINT, |r| bar_colour(r.level, lit));
+    pips(&painter, track, reading.and_then(|r| r.fraction), fill);
+}
+
+/// How many of `count` pips are lit for a fraction: at least one for anything above nothing.
+pub fn lit_pips(fraction: f64, count: usize) -> usize {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    let lit = (fraction.clamp(0.0, 1.0) * count as f64).round() as usize;
+    if fraction > 0.0 { lit.max(1) } else { lit }
+}
+
+/// A row of pips across `track`, the first ones lit to `fraction`.
+pub fn pips(painter: &Painter, track: Rect, fraction: Option<f64>, colour: Color32) {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let count = ((track.width() / 12.0).floor() as usize).clamp(8, 40);
+    let gap = 2.0;
+    #[allow(clippy::cast_precision_loss)]
+    let width = (track.width() - gap * (count as f32 - 1.0)) / count as f32;
+    let lit = fraction.map_or(0, |f| lit_pips(f, count));
+    for i in 0..count {
+        #[allow(clippy::cast_precision_loss)]
+        let x = track.left() + i as f32 * (width + gap);
+        let pip = Rect::from_min_size(pos2(x, track.top()), vec2(width, track.height()));
+        let fill = if i < lit { colour } else { STRIP };
+        painter.rect_filled(pip, CornerRadius::same(1), fill);
     }
 }
 
-/// A small box for a setting: lit when on, dark when off, struck through when not fitted.
+/// A setting with a slide switch: green and to the right when on, grey and to the left when
+/// off, empty and struck through when the ship lacks it.
 pub fn switch(ui: &mut Ui, width: f32, label: &str, state: Option<Switch>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    let inner = rect.shrink(1.0);
-    let (fill, stroke, text) = match state {
-        Some(Switch::On) => (GREEN, GREEN, BG),
-        Some(Switch::Off) => (BG, DIM, DIM),
-        Some(Switch::NotFitted) | None => (BG, FAINT, FAINT),
+    let inner = rect.shrink2(vec2(0.0, 1.5));
+    painter.rect_filled(inner, ROUND, ROW);
+    let (text, track, edge, knob) = match state {
+        Some(Switch::On) => (BRIGHT, ON_TRACK, ON, Some((ON, true))),
+        Some(Switch::Off) => (GREY, PANEL, OFF, Some((OFF, false))),
+        Some(Switch::NotFitted) | None => (FAINT, PANEL, FAINT, None),
     };
-    painter.rect_filled(inner, CornerRadius::same(3), fill);
-    painter.rect_stroke(
-        inner,
-        CornerRadius::same(3),
-        Stroke::new(1.0, stroke),
-        StrokeKind::Inside,
+    let pill = Rect::from_min_size(
+        pos2(inner.right() - 36.0, inner.center().y - 7.0),
+        vec2(30.0, 14.0),
     );
+    let round = CornerRadius::same(7);
+    painter.rect_filled(pill, round, track);
+    painter.rect_stroke(pill, round, Stroke::new(1.2, edge), StrokeKind::Inside);
+    match knob {
+        Some((colour, right)) => {
+            let x = if right {
+                pill.right() - 7.0
+            } else {
+                pill.left() + 7.0
+            };
+            painter.circle_filled(pos2(x, pill.center().y), 4.5, colour);
+        }
+        None if state == Some(Switch::NotFitted) => {
+            painter.line_segment(
+                [
+                    pill.left_center() + vec2(8.0, 0.0),
+                    pill.right_center() - vec2(8.0, 0.0),
+                ],
+                Stroke::new(1.0, FAINT),
+            );
+        }
+        None => {}
+    }
     painter.text(
-        inner.center(),
-        Align2::CENTER_CENTER,
+        pos2(inner.left() + 8.0, inner.center().y),
+        Align2::LEFT_CENTER,
         label,
-        mono(theme::SMALL),
+        sans(theme::SMALL + 1.0),
         text,
     );
-    if state == Some(Switch::NotFitted) {
-        painter.line_segment([inner.left_bottom(), inner.right_top()], Stroke::new(1.0, FAINT));
-    }
 }
 
-/// An annunciator lamp, as the game's cockpit shows it: amber for minor, red for major.
+/// An annunciator lamp: a cyan key when all is well, grey text when off, amber for minor
+/// trouble and red for major, flashing when the game flashes it.
 pub fn lamp(ui: &mut Ui, width: f32, label: &str, state: Option<AnnunciatorState>) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
     let painter = ui.painter_at(rect);
     let inner = rect.shrink(2.0);
     let lit = blink(ui);
+    let clear = Color32::TRANSPARENT;
     let (fill, stroke, text) = match state {
         Some(AnnunciatorState::MinorOn) => (AMBER, AMBER, BG),
         Some(AnnunciatorState::MajorOn) => (RED, RED, BG),
         Some(AnnunciatorState::MinorFlashing) if lit => (AMBER, AMBER, BG),
         Some(AnnunciatorState::MajorFlashing) if lit => (RED, RED, BG),
-        Some(AnnunciatorState::MinorFlashing) => (BG, AMBER, AMBER),
-        Some(AnnunciatorState::MajorFlashing) => (BG, RED, RED),
-        Some(AnnunciatorState::Nominal) => (BG, DIM, GREEN),
-        Some(AnnunciatorState::Off | AnnunciatorState::Unspecified) | None => (BG, FAINT, FAINT),
+        Some(AnnunciatorState::MinorFlashing) => (ROW, AMBER, AMBER),
+        Some(AnnunciatorState::MajorFlashing) => (ROW, RED, RED),
+        Some(AnnunciatorState::Nominal) => (ROW, CYAN, CYAN),
+        Some(AnnunciatorState::Off | AnnunciatorState::Unspecified) => (clear, clear, GREY),
+        None => (clear, FAINT, FAINT),
     };
-    painter.rect_filled(inner, CornerRadius::ZERO, fill);
-    painter.rect_stroke(
-        inner,
-        CornerRadius::ZERO,
-        Stroke::new(1.5, stroke),
-        StrokeKind::Inside,
-    );
-    painter.text(
-        inner.center(),
-        Align2::CENTER_CENTER,
-        label,
-        mono(theme::BODY),
-        text,
-    );
+    painter.rect_filled(inner, ROUND, fill);
+    painter.rect_stroke(inner, ROUND, Stroke::new(1.5, stroke), StrokeKind::Inside);
+    let galley = spaced(&painter, label, sans(theme::BODY), text, 1.0);
+    painter.galley(inner.center() - galley.size() / 2.0, galley, text);
 }
 
 /// A compass tape centred on the heading, ticks every 5°, figures every 30°.
 pub fn heading_tape(ui: &mut Ui, width: f32, heading: Option<f64>) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 44.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, LINE),
-        StrokeKind::Inside,
-    );
+    painter.rect_filled(rect, ROUND, ROW);
+    painter.rect_stroke(rect, ROUND, Stroke::new(1.0, LINE), StrokeKind::Inside);
     let Some(heading) = heading else {
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
             "HDG —",
-            mono(theme::BODY),
+            sans(theme::BODY),
             FAINT,
         );
         return;
@@ -178,7 +268,7 @@ pub fn heading_tape(ui: &mut Ui, width: f32, heading: Option<f64>) {
         let tick = if major { 12.0 } else { 6.0 };
         painter.line_segment(
             [pos2(x, rect.bottom() - tick), pos2(x, rect.bottom())],
-            Stroke::new(1.0, DIM),
+            Stroke::new(1.0, MUTED),
         );
         if major {
             let label = match degree.rem_euclid(360) {
@@ -192,20 +282,15 @@ pub fn heading_tape(ui: &mut Ui, width: f32, heading: Option<f64>) {
                 pos2(x, rect.bottom() - 14.0),
                 Align2::CENTER_BOTTOM,
                 label,
-                mono(theme::SMALL),
-                DIM,
+                sans(theme::SMALL),
+                MUTED,
             );
         }
         degree += 5;
     }
     let box_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 10.0), vec2(48.0, 18.0));
-    painter.rect_filled(box_rect, CornerRadius::ZERO, BG);
-    painter.rect_stroke(
-        box_rect,
-        CornerRadius::ZERO,
-        Stroke::new(1.0, GREEN),
-        StrokeKind::Inside,
-    );
+    painter.rect_filled(box_rect, ROUND, PANEL);
+    painter.rect_stroke(box_rect, ROUND, Stroke::new(1.0, CYAN), StrokeKind::Inside);
     #[allow(clippy::cast_possible_truncation)]
     let shown = (heading.round() as i64).rem_euclid(360);
     painter.text(
@@ -213,14 +298,14 @@ pub fn heading_tape(ui: &mut Ui, width: f32, heading: Option<f64>) {
         Align2::CENTER_CENTER,
         format!("{shown:03}"),
         mono(theme::BODY),
-        GREEN,
+        BRIGHT,
     );
     painter.line_segment(
         [
             pos2(rect.center().x, box_rect.bottom()),
             pos2(rect.center().x, rect.bottom()),
         ],
-        Stroke::new(1.5, GREEN),
+        Stroke::new(1.5, CYAN),
     );
 }
 
@@ -231,14 +316,14 @@ pub fn shield_plot(ui: &mut Ui, size: f32, faces: [Option<f64>; 4]) {
     let painter = ui.painter_at(rect);
     let c = rect.center();
     let ship = size * 0.18;
-    painter.add(eframe::egui::Shape::convex_polygon(
+    painter.add(Shape::convex_polygon(
         vec![
             pos2(c.x, c.y - ship),
             pos2(c.x + ship * 0.7, c.y + ship),
             pos2(c.x - ship * 0.7, c.y + ship),
         ],
         Color32::TRANSPARENT,
-        Stroke::new(1.5, DIM),
+        Stroke::new(1.5, MUTED),
     ));
     let reach = size * 0.36;
     let long = size * 0.5;
@@ -248,13 +333,17 @@ pub fn shield_plot(ui: &mut Ui, size: f32, faces: [Option<f64>; 4]) {
         3.0 + 9.0 * f
     };
     let colour = |f: Option<f64>| match f {
-        Some(f) if f >= 0.5 => GREEN,
+        Some(f) if f >= 0.5 => CYAN,
         Some(f) if f >= 0.2 => AMBER,
         Some(f) if f > 0.0 => RED,
         _ => FAINT,
     };
+    let text_colour = |f: Option<f64>| match colour(f) {
+        c if c == CYAN => BRIGHT,
+        c => c,
+    };
     let [front, back, left, right] = faces;
-    let band = |centre: eframe::egui::Pos2, horizontal: bool, f: Option<f64>| {
+    let band = |centre: Pos2, horizontal: bool, f: Option<f64>| {
         let t = thick(f.unwrap_or(0.0));
         let size = if horizontal { vec2(long, t) } else { vec2(t, long) };
         painter.rect_filled(
@@ -274,14 +363,14 @@ pub fn shield_plot(ui: &mut Ui, size: f32, faces: [Option<f64>; 4]) {
         Align2::CENTER_TOP,
         pct(front),
         small.clone(),
-        colour(front),
+        text_colour(front),
     );
     painter.text(
         pos2(c.x, rect.bottom()),
         Align2::CENTER_BOTTOM,
         pct(back),
         small.clone(),
-        colour(back),
+        text_colour(back),
     );
     painter.text(
         // Above the band, clear of it.
@@ -289,7 +378,7 @@ pub fn shield_plot(ui: &mut Ui, size: f32, faces: [Option<f64>; 4]) {
         Align2::CENTER_BOTTOM,
         pct(left),
         small.clone(),
-        colour(left),
+        text_colour(left),
     );
     painter.text(
         // Above the band, clear of it.
@@ -297,15 +386,194 @@ pub fn shield_plot(ui: &mut Ui, size: f32, faces: [Option<f64>; 4]) {
         Align2::CENTER_BOTTOM,
         pct(right),
         small,
-        colour(right),
+        text_colour(right),
     );
 }
 
 /// A plain line of text in a given colour, in the monospace body size.
 pub fn line(ui: &mut Ui, text: impl Into<String>, colour: Color32) {
-    ui.label(
-        eframe::egui::RichText::new(text.into())
-            .color(colour)
-            .font(mono(theme::BODY)),
+    ui.label(RichText::new(text.into()).color(colour).font(mono(theme::BODY)));
+}
+
+/// A key and its value on one line; a long value wraps under itself.
+pub fn pair(ui: &mut Ui, key: &str, value: &str, colour: Color32) {
+    ui.horizontal_top(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(74.0, theme::BODY + 3.0), Sense::hover());
+        ui.painter().text(
+            rect.left_center(),
+            Align2::LEFT_CENTER,
+            key,
+            sans(theme::SMALL + 1.0),
+            MUTED,
+        );
+        ui.add(Label::new(RichText::new(value).font(mono(theme::BODY)).color(colour)).wrap());
+    });
+}
+
+/// A row in a list, like a component row on the game's screens: a mark if `marked`, a name,
+/// and a state at the right in its colour.
+pub fn list_row(ui: &mut Ui, width: f32, marked: bool, name: &str, state: &str, colour: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 25.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let inner = rect.shrink2(vec2(0.0, 1.5));
+    painter.rect_filled(inner, ROUND, ROW);
+    let y = inner.center().y;
+    if marked {
+        painter.rect_filled(
+            Rect::from_center_size(pos2(inner.left() + 10.0, y), vec2(6.0, 6.0)),
+            CornerRadius::same(1),
+            CYAN,
+        );
+    }
+    let name_colour = if colour == GREY { GREY } else { BRIGHT };
+    painter.text(
+        pos2(inner.left() + 22.0, y),
+        Align2::LEFT_CENTER,
+        name,
+        sans(theme::BODY - 1.0),
+        name_colour,
     );
+    let state_rect = painter.text(
+        pos2(inner.right() - 8.0, y),
+        Align2::RIGHT_CENTER,
+        state,
+        sans(theme::SMALL + 1.0),
+        colour,
+    );
+    // Keep a long name off the state.
+    painter.rect_filled(
+        Rect::from_min_max(
+            pos2(state_rect.left() - 10.0, inner.top()),
+            pos2(state_rect.left() - 4.0, inner.bottom()),
+        ),
+        CornerRadius::ZERO,
+        ROW,
+    );
+}
+
+/// A line graph of recent values, newest at the right, across `slots` places. Each series is
+/// its values, oldest first, with `None` for a gap. `top` is the value at the top edge; each
+/// guide is a dashed line with its value.
+pub fn graph(
+    ui: &mut Ui,
+    size: Vec2,
+    slots: usize,
+    top: f32,
+    guides: &[f32],
+    series: &[(&[Option<f32>], Color32)],
+) {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, ROUND, ROW);
+    painter.rect_stroke(rect, ROUND, Stroke::new(1.0, LINE), StrokeKind::Inside);
+    let plot = rect.shrink2(vec2(6.0, 6.0));
+    let y_of = |v: f32| plot.bottom() - (v / top).clamp(0.0, 1.0) * plot.height();
+    for &guide in guides {
+        let y = y_of(guide);
+        painter.extend(Shape::dashed_line(
+            &[pos2(plot.left(), y), pos2(plot.right(), y)],
+            Stroke::new(1.0, LINE),
+            4.0,
+            4.0,
+        ));
+        painter.text(
+            pos2(plot.left() + 2.0, y - 1.0),
+            Align2::LEFT_BOTTOM,
+            format!("{guide:.0}"),
+            mono(theme::SMALL - 1.0),
+            MUTED,
+        );
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let step = plot.width() / (slots.max(2) - 1) as f32;
+    for (values, colour) in series {
+        let skip = slots.saturating_sub(values.len());
+        let mut run: Vec<Pos2> = Vec::new();
+        let flush = |run: &mut Vec<Pos2>| {
+            match run.len() {
+                0 => {}
+                1 => {
+                    painter.circle_filled(run[0], 1.5, *colour);
+                }
+                _ => {
+                    painter.add(Shape::line(std::mem::take(run), Stroke::new(1.5, *colour)));
+                }
+            }
+            run.clear();
+        };
+        for (i, value) in values.iter().rev().take(slots).rev().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let x = plot.left() + (skip + i) as f32 * step;
+            match value {
+                Some(v) => run.push(pos2(x, y_of(*v))),
+                None => flush(&mut run),
+            }
+        }
+        flush(&mut run);
+    }
+}
+
+/// The bar along the foot of the screen: the page's name between keys for the page before and
+/// the page after. Returns -1 or 1 when one of them is clicked, else 0.
+pub fn title_bar(ui: &mut Ui, title: &str) -> i32 {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
+    let key = 42.0;
+    let gap = 4.0;
+    let before = Rect::from_min_size(rect.min, vec2(key, rect.height()));
+    let after = Rect::from_min_max(pos2(rect.right() - key, rect.top()), rect.max);
+    let bar = Rect::from_min_max(
+        pos2(before.right() + gap, rect.top()),
+        pos2(after.left() - gap, rect.bottom()),
+    );
+    let mut step = 0;
+    for (area, glyph, delta) in [(before, "<", -1), (after, ">", 1)] {
+        let response = ui
+            .interact(area, ui.scope_id().with(("title_key", delta)), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand);
+        let fill = if response.hovered() { TEAL } else { STRIP };
+        let painter = ui.painter();
+        painter.rect_filled(area, ROUND, fill);
+        painter.text(
+            area.center(),
+            Align2::CENTER_CENTER,
+            glyph,
+            sans(theme::BODY),
+            CYAN,
+        );
+        if response.clicked() {
+            step = delta;
+        }
+    }
+    let painter = ui.painter();
+    painter.rect_filled(bar, ROUND, TEAL);
+    let stripes = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * 0.2, bar.bottom()));
+    let clipped = ui.painter_at(stripes);
+    let mut x = stripes.left() - bar.height();
+    while x < stripes.right() {
+        clipped.line_segment(
+            [pos2(x, bar.bottom()), pos2(x + bar.height(), bar.top())],
+            Stroke::new(2.0, HATCH),
+        );
+        x += 7.0;
+    }
+    painter.line_segment([bar.left_top(), bar.left_bottom()], Stroke::new(2.0, CYAN));
+    let galley = spaced(painter, title, sans(theme::BODY), BRIGHT, 3.0);
+    painter.galley(bar.center() - galley.size() / 2.0, galley, BRIGHT);
+    step
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lit_pips;
+
+    #[test]
+    fn pips_light_to_the_fraction() {
+        assert_eq!(lit_pips(0.0, 20), 0);
+        assert_eq!(lit_pips(0.001, 20), 1, "anything above nothing shows");
+        assert_eq!(lit_pips(0.5, 20), 10);
+        assert_eq!(lit_pips(1.0, 20), 20);
+        assert_eq!(lit_pips(1.7, 20), 20);
+        assert_eq!(lit_pips(-0.3, 20), 0);
+    }
 }

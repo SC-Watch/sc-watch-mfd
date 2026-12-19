@@ -7,9 +7,10 @@ use sc_telemetry_proto::v1::{
     TelemetryStreamResponse, VehicleAnnunciator, vehicle_annunciator::AnnunciatorState,
 };
 
+use crate::perf::{self, History};
 use crate::read::{self, reading, switch};
-use crate::theme::{self, AMBER, DIM, FAINT, GREEN, WHITE};
-use crate::widgets::{bar, heading_tape, lamp, line, readout, section, shield_plot};
+use crate::theme::{self, AMBER, BRIGHT, CYAN, DIM, FAINT, GREY, MUTED};
+use crate::widgets::{bar, heading_tape, lamp, line, list_row, pair, readout, section, shield_plot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -19,16 +20,18 @@ pub enum Page {
     Nav,
     Pilot,
     System,
+    Performance,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
+    pub const ALL: [Page; 7] = [
         Page::Flight,
         Page::Ship,
         Page::Weapons,
         Page::Nav,
         Page::Pilot,
         Page::System,
+        Page::Performance,
     ];
 
     /// The soft-key text.
@@ -40,7 +43,35 @@ impl Page {
             Page::Nav => "NAV",
             Page::Pilot => "PLT",
             Page::System => "SYS",
+            Page::Performance => "PERF",
         }
+    }
+
+    /// The name in the title bar along the foot of the screen.
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Flight => "FLIGHT",
+            Page::Ship => "SHIP SYSTEMS",
+            Page::Weapons => "WEAPONS",
+            Page::Nav => "NAVIGATION",
+            Page::Pilot => "PILOT",
+            Page::System => "SYSTEM",
+            Page::Performance => "PERFORMANCE",
+        }
+    }
+
+    /// The page `step` places along, round the end.
+    pub fn step(self, step: i32) -> Page {
+        let here = Page::ALL.iter().position(|p| *p == self).unwrap_or(0);
+        #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
+        let count = Page::ALL.len() as i32;
+        #[allow(
+            clippy::cast_possible_wrap,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss
+        )]
+        let next = (here as i32 + step).rem_euclid(count) as usize;
+        Page::ALL[next]
     }
 
     pub fn parse(name: &str) -> Option<Page> {
@@ -102,6 +133,8 @@ pub struct View<'a> {
     pub contract: Option<&'a TrackedContract>,
     /// Lines about the connection, for the SYS page.
     pub link: &'a [(&'static str, String)],
+    /// The last two minutes of performance figures, for the PERF page.
+    pub perf: &'a History,
 }
 
 pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
@@ -112,6 +145,7 @@ pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
         Page::Nav => nav(ui, view.frame, view.contract),
         Page::Pilot => pilot(ui, view.frame),
         Page::System => system(ui, view.frame, view.link),
+        Page::Performance => perf::page(ui, view.frame, view.perf),
     }
 }
 
@@ -233,7 +267,7 @@ fn ship(ui: &mut Ui, frame: &TelemetryStreamResponse) {
     let name = read::text(frame, "veh_name");
     let maker = read::text(frame, "veh_manufacturer");
     let kind = read::text(frame, "veh_type");
-    line(ui, format!("{name}  ·  {maker}  ·  {kind}"), WHITE);
+    line(ui, format!("{name}  ·  {maker}  ·  {kind}"), BRIGHT);
     ui.add_space(4.0);
     ui.columns(2, |c| {
         let faces = ["shield_front", "shield_back", "shield_left", "shield_right"]
@@ -312,16 +346,19 @@ fn weapons(ui: &mut Ui, frame: &TelemetryStreamResponse) {
         if list.is_empty() {
             line(&mut c[1], "No weapons", FAINT);
         }
+        let width = c[1].available_width();
         for weapon in list.iter().take(10) {
             let (state, colour) = match (weapon.is_powered, weapon.ready_to_fire) {
-                (true, true) => ("READY", GREEN),
-                (true, false) => ("CHARGE", AMBER),
-                (false, _) => ("OFF", FAINT),
+                (true, true) => ("READY", CYAN),
+                (true, false) => ("CHARGING", AMBER),
+                (false, _) => ("OFF", GREY),
             };
-            let preset = if weapon.contained_in_preset { "●" } else { " " };
-            line(
+            list_row(
                 &mut c[1],
-                format!("{preset} {:<26.26} {state}", weapon.name),
+                width,
+                weapon.contained_in_preset,
+                &weapon.name,
+                state,
                 colour,
             );
         }
@@ -365,7 +402,7 @@ fn nav(ui: &mut Ui, frame: &TelemetryStreamResponse, contract: Option<&TrackedCo
     line(
         ui,
         path.unwrap_or_else(|| sc_field_catalog::NO_DATA.to_owned()),
-        WHITE,
+        BRIGHT,
     );
     readouts(
         ui,
@@ -393,18 +430,18 @@ fn contract_lines(ui: &mut Ui, frame: &TelemetryStreamResponse, contract: Option
         return;
     };
     let Some(details) = contract.details.as_deref() else {
-        line(ui, "Waiting for the contract details…", DIM);
+        line(ui, "Waiting for the contract details…", MUTED);
         return;
     };
-    line(ui, &details.title, WHITE);
+    line(ui, &details.title, BRIGHT);
     let giver = if details.giver_name.is_empty() {
         "—"
     } else {
         &details.giver_name
     };
-    line(ui, format!("From {giver}"), DIM);
+    line(ui, format!("From {giver}"), MUTED);
     if let Some(objective) = &details.current_objective {
-        line(ui, format!("› {}", objective.text), GREEN);
+        line(ui, format!("› {}", objective.text), CYAN);
     }
     let mut status = format!(
         "{}/{} objectives",
@@ -423,7 +460,7 @@ fn contract_lines(ui: &mut Ui, frame: &TelemetryStreamResponse, contract: Option
     if contract.pending() {
         status.push_str("  ·  updating");
     }
-    line(ui, status, DIM);
+    line(ui, status, MUTED);
 }
 
 fn pilot(ui: &mut Ui, frame: &TelemetryStreamResponse) {
@@ -473,42 +510,41 @@ fn system(ui: &mut Ui, frame: &TelemetryStreamResponse, link: &[(&'static str, S
     let debug = game.and_then(|g| g.debug.as_ref());
     ui.columns(2, |c| {
         section(&mut c[0], "GAME");
-        kv(&mut c[0], "STATE", state.to_owned());
+        kv(&mut c[0], "STATE", state);
         kv(
             &mut c[0],
             "MENU",
-            game.map_or("—", |g| if g.menu_open { "OPEN" } else { "CLOSED" })
-                .to_owned(),
+            game.map_or("—", |g| if g.menu_open { "OPEN" } else { "CLOSED" }),
         );
         kv(
             &mut c[0],
             "MODE",
-            game.map(|g| g.game_mode.clone())
+            game.map(|g| g.game_mode.as_str())
                 .filter(|m| !m.is_empty())
-                .unwrap_or("—".into()),
+                .unwrap_or("—"),
         );
-        let shard = debug.and_then(|d| d.shard_name.clone().or_else(|| d.shard_id.clone()));
-        kv(&mut c[0], "SHARD", shard.unwrap_or_else(|| "—".into()));
-        section(&mut c[0], "LINK");
+        let shard = debug.and_then(|d| d.shard_name.as_deref().or(d.shard_id.as_deref()));
+        kv(&mut c[0], "SHARD", shard.unwrap_or("—"));
+        section(&mut c[1], "LINK");
         for (label, value) in link {
-            kv(&mut c[0], label, value.clone());
+            kv(&mut c[1], label, value);
         }
-        section(&mut c[1], "PERFORMANCE");
-        readouts(&mut c[1], frame, &["fps", "frame_ms"], 2, theme::MID);
-        readouts(&mut c[1], frame, &["main_ms", "render_ms"], 2, theme::BODY);
-        readouts(&mut c[1], frame, &["gpu_ms", "vram"], 2, theme::BODY);
-        readouts(&mut c[1], frame, &["ping", "packet_loss"], 2, theme::BODY);
-        readouts(&mut c[1], frame, &["server_fps"], 2, theme::BODY);
+        section(&mut c[0], "PERFORMANCE");
+        if debug.is_some() {
+            readouts(&mut c[0], frame, &["fps", "frame_ms"], 2, theme::MID);
+            readouts(&mut c[0], frame, &["ping", "server_fps"], 2, theme::BODY);
+            line(&mut c[0], "More on the PERF page.", DIM);
+        } else {
+            line(&mut c[0], "Off. Turn on Game Telemetry", MUTED);
+            line(&mut c[0], "Debug Info; see the PERF page.", MUTED);
+        }
     });
 }
 
 /// A key and its value on one line.
-fn kv(ui: &mut Ui, key: &str, value: String) {
-    line(
-        ui,
-        format!("{key:<8} {value}"),
-        if value == "—" { FAINT } else { GREEN },
-    );
+fn kv(ui: &mut Ui, key: &str, value: &str) {
+    let colour = if value == "—" { FAINT } else { BRIGHT };
+    pair(ui, key, value, colour);
 }
 
 #[cfg(test)]
@@ -531,7 +567,16 @@ mod tests {
         assert_eq!(Page::parse("nav"), Some(Page::Nav));
         assert_eq!(Page::parse("FLT"), Some(Page::Flight));
         assert_eq!(Page::parse("weapons"), Some(Page::Weapons));
+        assert_eq!(Page::parse("perf"), Some(Page::Performance));
+        assert_eq!(Page::parse("performance"), Some(Page::Performance));
         assert_eq!(Page::parse("radar"), None);
+    }
+
+    #[test]
+    fn the_title_keys_step_round_the_pages() {
+        assert_eq!(Page::Flight.step(1), Page::Ship);
+        assert_eq!(Page::Flight.step(-1), Page::Performance);
+        assert_eq!(Page::Performance.step(1), Page::Flight);
     }
 
     /// Draws every page for frames across the whole demo flight, and an empty frame. Any field
@@ -540,6 +585,12 @@ mod tests {
     fn every_page_draws() {
         let ctx = eframe::egui::Context::default();
         let link = [("ADDR", "127.0.0.1:2942".to_owned())];
+        let mut history = History::default();
+        let start = std::time::Instant::now();
+        for second in 0..30_u32 {
+            let frame = demo::frame_at(f64::from(second), 1);
+            history.record(&frame, start + std::time::Duration::from_secs(second.into()));
+        }
         let mut frames: Vec<_> = (0..19).map(|i| demo::frame_at(f64::from(i) * 10.0, 1)).collect();
         frames.push(TelemetryStreamResponse::default());
         for frame in &frames {
@@ -548,6 +599,7 @@ mod tests {
                     frame,
                     contract: None,
                     link: &link,
+                    perf: &history,
                 };
                 let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |ui| draw(ui, page, &view));
                 // No renderer here to upload the font atlas to.

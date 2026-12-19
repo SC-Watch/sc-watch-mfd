@@ -1,17 +1,23 @@
-//! The window: soft keys along the top, the page in the middle, the link status along the bottom.
+//! The window: soft keys along the top, the page in the middle, the page's title bar and the
+//! link status along the bottom.
 
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Frame, Key, Layout, Margin, RichText, Stroke, Ui,
 };
+
+use crate::perf::History;
 use sc_telemetry_client::stream::ConnectionStatus;
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
 use crate::report::{self, Report, Seen};
-use crate::theme::{self, AMBER, BG, DIM, FAINT, GREEN, LINE, PANEL, RED, WHITE, mono};
+use crate::theme::{
+    self, AMBER, BG, BRIGHT, CYAN, DIM, LINE, MUTED, PANEL, RED, ROUND, ROW, TEAL, mono, sans,
+};
+use crate::widgets::title_bar;
 
 /// With no new frame for this long while connected, the values on screen are old.
 const STALE_AFTER: Duration = Duration::from_millis(1500);
@@ -35,6 +41,7 @@ pub struct App {
     last_new_frame: Instant,
     rate_from: Option<(Instant, u64)>,
     rate: f64,
+    perf: History,
 }
 
 impl App {
@@ -65,6 +72,7 @@ impl App {
             last_new_frame: Instant::now(),
             rate_from: None,
             rate: 0.0,
+            perf: History::default(),
         }
     }
 
@@ -116,8 +124,20 @@ impl App {
     }
 
     fn keys(&mut self, ui: &Ui) {
+        // Typing a passphrase is not picking pages.
+        if ui.ctx().text_edit_focused() {
+            return;
+        }
         ui.ctx().input(|i| {
-            let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6];
+            let digits = [
+                Key::Num1,
+                Key::Num2,
+                Key::Num3,
+                Key::Num4,
+                Key::Num5,
+                Key::Num6,
+                Key::Num7,
+            ];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
                     self.page = page;
@@ -126,6 +146,12 @@ impl App {
             }
             if i.key_pressed(Key::A) {
                 self.auto = true;
+            }
+            for (key, step) in [(Key::ArrowLeft, -1), (Key::ArrowRight, 1)] {
+                if i.key_pressed(key) {
+                    self.page = self.page.step(step);
+                    self.auto = false;
+                }
             }
         });
     }
@@ -147,18 +173,18 @@ impl App {
     }
 
     fn status_bar(&self, ui: &mut Ui, status: &ConnectionStatus, stale: bool) {
-        let (word, colour) = match status {
-            _ if stale => ("STALE", AMBER),
-            ConnectionStatus::Connected => ("LINK", GREEN),
-            ConnectionStatus::Connecting => ("CONNECTING", AMBER),
-            ConnectionStatus::Unauthenticated => ("REFUSED", RED),
-            ConnectionStatus::Disconnected { .. } | ConnectionStatus::Stale => ("NO LINK", RED),
+        let (word, fill, colour) = match status {
+            _ if stale => ("STALE", AMBER, BG),
+            ConnectionStatus::Connected => ("LINK", TEAL, BRIGHT),
+            ConnectionStatus::Connecting => ("CONNECTING", AMBER, BG),
+            ConnectionStatus::Unauthenticated => ("REFUSED", RED, BG),
+            ConnectionStatus::Disconnected { .. } | ConnectionStatus::Stale => ("NO LINK", RED, BG),
         };
         ui.horizontal(|ui| {
             let pill = RichText::new(format!(" {word} "))
                 .font(mono(theme::SMALL))
-                .color(BG)
-                .background_color(colour);
+                .color(colour)
+                .background_color(fill);
             ui.label(pill);
             let source = self
                 .link
@@ -168,17 +194,17 @@ impl App {
             ui.label(
                 RichText::new(format!("{}  ·  {source}", self.link.addr))
                     .font(mono(theme::SMALL))
-                    .color(DIM),
+                    .color(MUTED),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new("unofficial fan tool")
-                        .font(mono(theme::SMALL))
-                        .color(FAINT),
+                        .font(sans(theme::SMALL))
+                        .color(DIM),
                 );
                 if let Some(seq) = self.last_sequence {
                     let text = format!("#{seq}  {:.0} Hz", self.rate);
-                    ui.label(RichText::new(text).font(mono(theme::SMALL)).color(DIM));
+                    ui.label(RichText::new(text).font(mono(theme::SMALL)).color(MUTED));
                 }
             });
         });
@@ -249,10 +275,10 @@ impl App {
                 ),
                 ConnectionStatus::Stale => ("NO LINK", RED, Vec::new()),
             };
-            ui.label(RichText::new(title).font(mono(theme::BIG)).color(colour));
+            ui.label(RichText::new(title).font(sans(theme::BIG)).color(colour));
             ui.add_space(10.0);
             for line in lines.iter().filter(|l| !l.is_empty()) {
-                ui.label(RichText::new(line).color(WHITE));
+                ui.label(RichText::new(line).color(BRIGHT));
             }
             let ask = *status == ConnectionStatus::Unauthenticated
                 || (self.link.source.is_none() && self.link.problem.is_some());
@@ -287,8 +313,8 @@ impl App {
         }
         ui.label(
             RichText::new("The passphrase is kept in memory only, never written to disk.")
-                .font(mono(theme::SMALL))
-                .color(DIM),
+                .font(sans(theme::SMALL))
+                .color(MUTED),
         );
     }
 }
@@ -305,18 +331,20 @@ fn actions_line(actions: Option<&[sc_telemetry_proto::v1::TriggerableAction]>) -
     }
 }
 
+/// A key along the top, as the game's screens draw theirs: cyan on a dark key, filled teal when
+/// chosen, with a bright edge when the player chose it rather than AUTO.
 fn soft_key(ui: &mut Ui, text: &str, selected: bool, pinned: bool) -> egui::Response {
-    let (fill, colour) = if selected { (GREEN, BG) } else { (PANEL, GREEN) };
+    let (fill, colour) = if selected { (TEAL, BRIGHT) } else { (ROW, CYAN) };
     let stroke = if pinned {
-        Stroke::new(1.5, WHITE)
+        Stroke::new(1.5, BRIGHT)
     } else {
-        Stroke::new(1.0, LINE)
+        Stroke::new(1.2, CYAN)
     };
-    let button = egui::Button::new(RichText::new(text).font(mono(theme::BODY)).color(colour))
+    let button = egui::Button::new(RichText::new(text).font(sans(theme::BODY)).color(colour))
         .fill(fill)
         .stroke(stroke)
-        .corner_radius(CornerRadius::same(3))
-        .min_size(egui::vec2(72.0, 30.0));
+        .corner_radius(ROUND)
+        .min_size(egui::vec2(64.0, 30.0));
     ui.add(button)
 }
 
@@ -327,6 +355,9 @@ impl eframe::App for App {
         self.tell(&status);
         let frame = self.link.frame();
         self.watch_sequence(frame.as_ref());
+        if let Some(frame) = &frame {
+            self.perf.record(frame, Instant::now());
+        }
         let stale = self.stale(&status);
         if self.auto
             && let Some(frame) = &frame
@@ -335,14 +366,36 @@ impl eframe::App for App {
         }
         self.keys(ui);
 
-        let bar = Frame::new().fill(PANEL).inner_margin(Margin::symmetric(10, 6));
+        let keys = Frame::new().fill(BG).inner_margin(Margin {
+            left: 10,
+            right: 10,
+            top: 8,
+            bottom: 2,
+        });
         egui::Panel::top("soft_keys")
-            .frame(bar)
+            .frame(keys)
             .show(ui, |ui| self.soft_keys(ui));
-        egui::Panel::bottom("status")
-            .frame(bar)
-            .show(ui, |ui| self.status_bar(ui, &status, stale));
-        let body = Frame::new().fill(BG).inner_margin(Margin::same(12));
+        let foot = Frame::new().fill(BG).inner_margin(Margin {
+            left: 10,
+            right: 10,
+            top: 0,
+            bottom: 6,
+        });
+        egui::Panel::bottom("status").frame(foot).show(ui, |ui| {
+            let step = title_bar(ui, self.page.title());
+            if step != 0 {
+                self.page = self.page.step(step);
+                self.auto = false;
+            }
+            ui.add_space(2.0);
+            self.status_bar(ui, &status, stale);
+        });
+        let body = Frame::new()
+            .fill(PANEL)
+            .stroke(Stroke::new(1.0, LINE))
+            .corner_radius(CornerRadius::same(6))
+            .outer_margin(Margin::symmetric(10, 6))
+            .inner_margin(Margin::same(12));
         egui::CentralPanel::default()
             .frame(body)
             .show(ui, |ui| match &frame {
@@ -353,6 +406,7 @@ impl eframe::App for App {
                         frame,
                         contract: contract.as_ref(),
                         link: &link,
+                        perf: &self.perf,
                     };
                     pages::draw(ui, self.page, &view);
                     if stale {

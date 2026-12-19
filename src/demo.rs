@@ -100,7 +100,8 @@ fn game(t: f64) -> GameFrame {
                 max_frame_time_ms: 44.0,
                 hitch_count: 2,
             }),
-            universe_time_unix_ms: START_UNIX_MS * 3 + (t * 6000.0) as i64,
+            // The universe clock runs 930 years ahead.
+            universe_time_unix_ms: START_UNIX_MS + 29_348_006_400_000 + (t * 1000.0) as i64,
             shard_id: Some("demo-shard-007".to_owned()),
             shard_name: Some("Demo Shard 007".to_owned()),
         }),

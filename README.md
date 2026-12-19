@@ -1,20 +1,21 @@
 # SC Watch MFD
 
 A read-only multi-function display (MFD) for Star Citizen. It reads the game's local telemetry and
-shows flight, ship, weapons, navigation, pilot and game data on a second screen or a small monitor
-in a cockpit build.
+shows flight, ship, weapons, navigation, pilot, game and performance data on a second screen or a
+small monitor in a cockpit build. Its look follows the blue screens in the game's own cockpits.
 
 **This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space
 Industries or Cloud Imperium Games.**
 
-> **Status: early prototype.** It has been tested against the mock game server in CIG's SDK, not
-> yet against the live game.
+> **Status: early prototype.** It has connected to the live game and listed its actions; the
+> pages have mostly been tested against the mock game server in CIG's SDK.
 
 ## What it does
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Six pages, picked by the soft keys along the top or keys **1**–**6**:
+- Seven pages, picked by the soft keys along the top, keys **1**–**7**, or the **<** and **>** keys
+  in the title bar along the foot (or the arrow keys):
 
   | Key | Page | Shows |
   |---|---|---|
@@ -23,14 +24,20 @@ Industries or Cloud Imperium Games.**
   | WPN | Weapons | Master mode, weapons and their state, preset, decoys and noise, weapon settings, warnings |
   | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract |
   | PLT | Pilot | Health, oxygen, hunger, thirst, body temperature, heart rate, environment, crime stat, balance |
-  | SYS | System | Game state, shard, connection, and with debug info on: frame times, VRAM, ping, server FPS |
+  | SYS | System | Game state, shard, connection, and a summary of the performance figures |
+  | PERF | Performance | With Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time |
 
 - **AUTO** (key **A**) picks the page from what you are doing: NAV in quantum travel, WPN in
-  combat, FLT in the pilot seat, SHIP in another seat, PLT on foot, SYS in the menus.
+  combat, FLT in the pilot seat, SHIP in another seat, PLT on foot, SYS in the menus. It never
+  picks PERF.
 - Labels, units, number formats and warning limits come from CIG's field catalog, the same one
   CIG's StarDeck plugin uses.
 - Values turn amber or red when the catalog's limits say so (low fuel, low health, radiation).
   **NO NEW DATA** appears when the game stops sending frames.
+- The look follows the blue screens in the game's cockpits: a navy screen, cyan keys, near-white
+  values, slide switches, rows of pips and a title bar with **<** and **>**. The colours were
+  sampled from screenshots; every shape is drawn by the program, and no game artwork, icons or
+  fonts are used. See [docs/reference/ingame-screens.md](docs/reference/ingame-screens.md).
 
 ## What it does not do
 
@@ -68,7 +75,9 @@ Industries or Cloud Imperium Games.**
 ## Set up the game
 
 1. In Star Citizen, open **Options > Comms, FOIP, VR & Head Tracking** and turn **Game Telemetry**
-   on. For the SYS page's performance figures, also turn **Game Telemetry Debug Info** on.
+   on. For the PERF page, also set **Game Telemetry Debug Info** to **Yes** (in `user.cfg`:
+  `server.game.telemetry.debug.displayinfo = 1`). The game then adds its performance figures to
+  the telemetry once a second; without it the PERF page says what to turn on.
 2. Start SC Watch MFD. It finds the passphrase in your game profile: in the running game's folder,
    or under `Program Files\Roberts Space Industries\StarCitizen` on any drive (or in the usual
    Wine and Lutris prefixes on Linux).
@@ -88,7 +97,7 @@ sc-watch-mfd [options]
   --demo-at <seconds>    Start the demo this far into the flight (0-185).
   --address <host:port>  Where the game's telemetry listens (default 127.0.0.1:2942).
   --game <folder>        A Star Citizen folder to look in for the passphrase. Repeatable.
-  --page <name>          Stay on one page: flt, ship, wpn, nav, plt or sys.
+  --page <name>          Stay on one page: flt, ship, wpn, nav, plt, sys or perf.
   --list-actions         Save the list of actions the game lets apps trigger, then quit.
   --out <file>           Where --list-actions saves it (Markdown, or CSV for a .csv name).
 ```

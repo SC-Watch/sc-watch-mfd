@@ -9,6 +9,7 @@ mod app;
 mod demo;
 mod link;
 mod pages;
+mod perf;
 mod profile;
 mod read;
 mod report;
@@ -33,7 +34,8 @@ Options:
                        Where the game's telemetry server listens (default 127.0.0.1:2942).
   --game <folder>      A Star Citizen folder (StarCitizen or a channel such as LIVE) to look
                        in for the passphrase. Can be given more than once.
-  --page <name>        Start on a page and stay there: flt, ship, wpn, nav, plt or sys.
+  --page <name>        Start on a page and stay there: flt, ship, wpn, nav, plt, sys
+                       or perf.
                        Without it the MFD picks the page from what you are doing.
   --list-actions       Ask the game which actions apps may trigger, print the list and save
                        it, then quit (no window). It triggers nothing.
@@ -43,7 +45,7 @@ Options:
   -V, --version        Show the version.
 
 The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
-Keys: 1-6 pick a page, A goes back to automatic.
+Keys: 1-7 pick a page, the arrow keys step through them, A goes back to automatic.
 
 This project is unofficial and independent. It is neither endorsed nor supported by
 Roberts Space Industries or Cloud Imperium Games.";
