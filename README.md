@@ -135,16 +135,23 @@ Run the tests with `cargo test`; they include a round trip through CIG's mock se
 
 ### Make a release
 
-1. Set the new version in `Cargo.toml` and commit it to `main`.
+1. Set the new version in `Cargo.toml` and add `.github/release-notes/v<version>.md` saying what is
+   new (see `v0.1.0.md`). Commit both to `main`.
 2. In the Actions tab, open **release**, press **Run workflow** on `main` and tick **Make a draft
    release**. It tests and builds the Windows and Linux packages, lists the third-party licences
    with `cargo about`, and makes a draft release `v<version>` with the packages and
-   `sha256sums.txt`. Notes come from `.github/release-notes/v<version>.md` when it exists.
+   `sha256sums.txt`.
 3. Check the draft on the Releases page and press **Publish**. Publishing creates the tag; SC
    All-In-One offers only published releases.
 
-Pushing a `v<version>` tag does the same. Running it without the box only builds, and the packages
-are under the run's artifacts.
+The notes are the version's file followed by `.github/release-notes/about.md`, which goes under
+every release: what the MFD is, the unofficial notice, how it uses your data, how to install it,
+the licences and where to get support, as CIG's terms ask. Without a file for the version, GitHub's
+list of changes takes its place. Running the workflow again before publishing updates the draft's
+files and notes.
+
+Publishing starts the workflow again for the new tag; that run leaves the published release as it
+is. Running it without the box only builds, and the packages are under the run's artifacts.
 
 ## Support and privacy contact
 
