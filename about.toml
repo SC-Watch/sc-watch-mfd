@@ -1,0 +1,58 @@
+# Settings for cargo-about, which lists the licences of every library the
+# release builds include (licenses/third-party.html in the download).
+accepted = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "Unlicense",
+    "LicenseRef-StarCitizen-Developer-Terms",
+]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# CIG's SDK crates name their licence by file (the workspace's LICENSE, two
+# folders up) rather than by SPDX id, so it is stated here; the checksum
+# warns if CIG changes the text. cargo-about 0.9 leaves a LicenseRef's text
+# out of the page, so about.hbs names these crates in a section of its own
+# and points to licenses/LicenseRef-StarCitizen-Developer-Terms.txt.
+[sc-telemetry-proto.clarify]
+license = "LicenseRef-StarCitizen-Developer-Terms"
+[[sc-telemetry-proto.clarify.files]]
+path = "../../LICENSE"
+license = "LicenseRef-StarCitizen-Developer-Terms"
+checksum = "0c8c5653507da2702ba365acb91acfc7faa9aba90262e61e332877b484e52cfa"
+
+[sc-telemetry-client.clarify]
+license = "LicenseRef-StarCitizen-Developer-Terms"
+[[sc-telemetry-client.clarify.files]]
+path = "../../LICENSE"
+license = "LicenseRef-StarCitizen-Developer-Terms"
+checksum = "0c8c5653507da2702ba365acb91acfc7faa9aba90262e61e332877b484e52cfa"
+
+[sc-telemetry-mock.clarify]
+license = "LicenseRef-StarCitizen-Developer-Terms"
+[[sc-telemetry-mock.clarify.files]]
+path = "../../LICENSE"
+license = "LicenseRef-StarCitizen-Developer-Terms"
+checksum = "0c8c5653507da2702ba365acb91acfc7faa9aba90262e61e332877b484e52cfa"
+
+[sc-field-catalog.clarify]
+license = "LicenseRef-StarCitizen-Developer-Terms"
+[[sc-field-catalog.clarify.files]]
+path = "../../LICENSE"
+license = "LicenseRef-StarCitizen-Developer-Terms"
+checksum = "0c8c5653507da2702ba365acb91acfc7faa9aba90262e61e332877b484e52cfa"

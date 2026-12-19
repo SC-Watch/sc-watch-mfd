@@ -53,6 +53,14 @@ Industries or Cloud Imperium Games.**
 - It writes no files and keeps no history, except the action list when you ask for it with
   `--list-actions`.
 
+## Get it
+
+- Download the Windows `.zip` or the Linux `.tar.gz` from
+  [Releases](https://github.com/SC-Watch/sc-watch-mfd/releases), unpack it anywhere and run
+  `sc-watch-mfd`. Nothing is installed.
+- Or, in SC All-In-One, turn on the **SC Watch MFD** module under Settings > Modules: it installs,
+  updates, starts and stops it from there.
+
 ## Set up the game
 
 1. In Star Citizen, open **Options > Comms, FOIP, VR & Head Tracking** and turn **Game Telemetry**
@@ -121,10 +129,23 @@ cargo run --release -- --demo
 
 Run the tests with `cargo test`; they include a round trip through CIG's mock server.
 
+### Make a release
+
+1. Set the new version in `Cargo.toml` and commit it to `main`.
+2. In the Actions tab, open **release**, press **Run workflow** on `main` and tick **Make a draft
+   release**. It tests and builds the Windows and Linux packages, lists the third-party licences
+   with `cargo about`, and makes a draft release `v<version>` with the packages and
+   `sha256sums.txt`. Notes come from `.github/release-notes/v<version>.md` when it exists.
+3. Check the draft on the Releases page and press **Publish**. Publishing creates the tag; SC
+   All-In-One offers only published releases.
+
+Pushing a `v<version>` tag does the same. Running it without the box only builds, and the packages
+are under the run's artifacts.
+
 ## Support and privacy contact
 
 Report problems and ask questions, including about privacy, in this repository's
-[Issues](../../issues). Please don't paste your telemetry passphrase anywhere.
+[Issues](https://github.com/SC-Watch/sc-watch-mfd/issues). Please don't paste your telemetry passphrase anywhere.
 
 ## Licence
 
