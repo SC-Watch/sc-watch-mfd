@@ -110,8 +110,12 @@ It prints the actions by category and saves them to `triggerable-actions-<date>.
 current folder (`--out actions.csv` for a spreadsheet). It only asks for the list; it triggers
 nothing. The SYS page also shows how many actions the game offered when the MFD connected.
 
-For a list without the game, CIG's StarDeck plugin keeps a snapshot of it in
-[`actions.toml`](https://github.com/cig-oss/sc-stardeck-plugin/blob/main/actions.toml).
+Lists saved from the live game are in [`docs/actions`](docs/actions). The first, from
+19 December 2026, has 191 actions in 17 categories, 5 of them holdable. That is the same as CIG's
+snapshot in the StarDeck plugin,
+[`actions.toml`](https://github.com/cig-oss/sc-stardeck-plugin/blob/main/actions.toml), less
+`foip_pushtotalk` and `foip_pushtotalk_proximity`. Why the game left those two out isn't known: it
+may not offer them to apps, or may leave them out while voice chat isn't set up.
 
 ## Build
 
