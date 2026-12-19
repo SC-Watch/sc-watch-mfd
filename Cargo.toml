@@ -14,6 +14,7 @@ default = ["demo"]
 demo = ["dep:sc-telemetry-mock"]
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 eframe = "0.37"
 roxmltree = "0.21"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }

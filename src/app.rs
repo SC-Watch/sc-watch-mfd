@@ -10,6 +10,7 @@ use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
+use crate::report::{self, Report, Seen};
 use crate::theme::{self, AMBER, BG, DIM, FAINT, GREEN, LINE, PANEL, RED, WHITE, mono};
 
 /// With no new frame for this long while connected, the values on screen are old.
@@ -25,6 +26,7 @@ pub struct Settings {
 
 pub struct App {
     link: Link,
+    report: Report,
     page: Page,
     auto: bool,
     typed: String,
@@ -38,6 +40,10 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
         theme::install(&cc.egui_ctx);
+        report::say(&format!(
+            "SC Watch MFD {} started. Unofficial; it only reads the game's telemetry.",
+            env!("CARGO_PKG_VERSION")
+        ));
         let mut link = Link::new(settings.addr, settings.game_folders);
         match settings.demo {
             #[cfg(feature = "demo")]
@@ -50,6 +56,7 @@ impl App {
         }
         Self {
             link,
+            report: Report::default(),
             page: settings.page.unwrap_or(Page::System),
             auto: settings.page.is_none(),
             typed: String::new(),
@@ -58,6 +65,21 @@ impl App {
             last_new_frame: Instant::now(),
             rate_from: None,
             rate: 0.0,
+        }
+    }
+
+    /// Prints what changed in the link, for a terminal or SC All-In-One's Output card.
+    fn tell(&mut self, status: &ConnectionStatus) {
+        let actions = self.link.actions();
+        let seen = Seen {
+            addr: &self.link.addr,
+            status,
+            source: self.link.source.as_ref(),
+            problem: self.link.problem.as_deref(),
+            actions: actions.as_deref(),
+        };
+        for line in self.report.changes(&seen) {
+            report::say(&line);
         }
     }
 
@@ -302,6 +324,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.link.tick();
         let status = self.link.status();
+        self.tell(&status);
         let frame = self.link.frame();
         self.watch_sequence(frame.as_ref());
         let stale = self.stale(&status);

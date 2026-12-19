@@ -11,6 +11,7 @@ mod link;
 mod pages;
 mod profile;
 mod read;
+mod report;
 mod theme;
 mod widgets;
 

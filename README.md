@@ -52,6 +52,10 @@ Industries or Cloud Imperium Games.**
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
 - It writes no files and keeps no history, except the action list when you ask for it with
   `--list-actions`.
+- It prints a line when it starts and when the link changes (waiting, connected, refused, lost),
+  with where the passphrase came from but never the passphrase. In a terminal that stays on the
+  screen; started from SC All-In-One, it goes to `sc-aio-output.log` in its folder, which the
+  module's page shows.
 
 ## Get it
 
