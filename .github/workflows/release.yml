@@ -200,7 +200,11 @@ jobs:
             # page without the packages.
             gh release upload "$TAG" --repo "$repo" --clobber release/*
             if [ "$is_draft" = true ]; then
-              gh release edit "$TAG" --repo "$repo" --notes-file notes.md
+              # The draft now holds this commit's build, so its tag goes here.
+              if ! gh release edit "$TAG" --repo "$repo" --notes-file notes.md --target "$GITHUB_SHA"; then
+                echo "::warning::GitHub refused the commit id as the release target; using $GITHUB_REF_NAME instead"
+                gh release edit "$TAG" --repo "$repo" --notes-file notes.md --target "$GITHUB_REF_NAME"
+              fi
             fi
           else
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && gh api "repos/$repo/git/ref/tags/$TAG" >/dev/null 2>&1; then
