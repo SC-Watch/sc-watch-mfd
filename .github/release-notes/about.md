@@ -12,8 +12,9 @@ Industries or Cloud Imperium Games.**
 **How it uses your data.** It reads the game's telemetry on your own computer and makes no other
 connections: no updates, analytics or crash reports. It reads one value from your game profile, the
 telemetry passphrase, keeps it in memory only, and never writes it down, logs it or shows it. It
-writes no files and keeps no history (except the action list, when you ask for it with
-`--list-actions`). It only reads: it triggers nothing in the game.
+writes no files and saves no history (except the action list, when you ask for it with
+`--list-actions`); the PERF page's two-minute graphs live in memory only. It only reads: it
+triggers nothing in the game.
 
 **Install.** Download the zip (Windows) or the tar.gz (Linux), unpack it anywhere and run
 `sc-watch-mfd`; nothing is installed. Or turn on the **SC Watch MFD** module under *Settings →

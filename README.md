@@ -57,8 +57,9 @@ Industries or Cloud Imperium Games.**
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. To find that
   folder it looks for Star Citizen in the list of running programs. It reads no other files.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
-- It writes no files and keeps no history, except the action list when you ask for it with
-  `--list-actions`.
+- It writes no files and saves no history, except the action list when you ask for it with
+  `--list-actions`. The PERF page's graphs hold the last two minutes of performance figures in
+  memory only; they are gone when the MFD closes.
 - It prints a line when it starts and when the link changes (waiting, connected, refused, lost),
   with where the passphrase came from but never the passphrase. In a terminal that stays on the
   screen; started from SC All-In-One, it goes to `sc-aio-output.log` in its folder, which the
