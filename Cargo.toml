@@ -1,6 +1,6 @@
 [package]
 name = "sc-watch-mfd"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT AND LicenseRef-StarCitizen-Developer-Terms"
@@ -17,7 +17,6 @@ demo = ["dep:sc-telemetry-mock"]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 eframe = "0.37"
 roxmltree = "0.21"
-sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 
 # The Star Citizen SDK, under the Star Citizen Developer Terms and Licence (LICENSES/).

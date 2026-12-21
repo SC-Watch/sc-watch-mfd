@@ -1,6 +1,10 @@
 //! Finds the telemetry passphrase that the game saves in the player profile, so the player
 //! doesn't have to copy it: `<channel>/USER/Client/<n>/Profiles/default/attributes.xml`, row
 //! `<Attr name="GameTelemetryPassphrase" value="..."/>`.
+//!
+//! The game's folder comes from `--game` and the usual install places. It is never asked of
+//! the running game: that would mean opening the game's process, which runs beside an
+//! anti-cheat.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +13,6 @@ use std::time::SystemTime;
 use sc_telemetry_client::Passphrase;
 
 const ATTRIBUTE: &str = "GameTelemetryPassphrase";
-const GAME_EXES: &[&str] = &["StarCitizen.exe", "StarCitizenDev.exe"];
 
 /// A passphrase read from a profile, and where it came from.
 #[derive(Clone, Debug)]
@@ -36,7 +39,10 @@ pub enum Miss {
 impl Miss {
     pub fn explain(self) -> &'static str {
         match self {
-            Miss::NoGame => "Star Citizen was not found. Start the game, or pass --game <folder>.",
+            Miss::NoGame => {
+                "Star Citizen's folder was not found. Paste the passphrase from the game's options, \
+                 or pass --game <folder>."
+            }
             Miss::NoProfile => "No player profile yet. Start the game once.",
             Miss::NoPassphrase => {
                 "No telemetry passphrase in the profile. In the game, set Options > Comms, FOIP, \
@@ -133,12 +139,9 @@ pub fn lookup_in(channels: &[PathBuf]) -> Result<Found, Miss> {
     })
 }
 
-/// Looks in the running game's channel first, then every install it can find.
+/// Looks in the folders given, then every install it can find.
 pub fn lookup(extra: &[PathBuf]) -> Result<Found, Miss> {
     let mut channels = Vec::new();
-    if let Some(channel) = running_channel() {
-        channels.push(channel);
-    }
     for folder in extra.iter().cloned().chain(install_folders()) {
         for channel in channels_in(&folder) {
             if !channels.contains(&channel) {
@@ -172,12 +175,15 @@ fn install_folders() -> Vec<PathBuf> {
     let mut folders = Vec::new();
     if cfg!(windows) {
         for drive in 'C'..='Z' {
-            folders.push(PathBuf::from(format!(
-                r"{drive}:\Program Files\Roberts Space Industries\StarCitizen"
-            )));
-            folders.push(PathBuf::from(format!(
-                r"{drive}:\Roberts Space Industries\StarCitizen"
-            )));
+            for place in [
+                r"Program Files\Roberts Space Industries\StarCitizen",
+                r"Roberts Space Industries\StarCitizen",
+                r"Games\Roberts Space Industries\StarCitizen",
+                r"Games\StarCitizen",
+                "StarCitizen",
+            ] {
+                folders.push(PathBuf::from(format!(r"{drive}:\{place}")));
+            }
         }
     } else {
         // Wine prefixes: the one in use, the LUG Helper's, the usual Lutris one, and Bottles.
@@ -203,32 +209,6 @@ fn install_folders() -> Vec<PathBuf> {
     }
     folders.retain(|f| f.is_dir());
     folders
-}
-
-/// The channel folder of the running game, when its program path can be read (Windows).
-fn running_channel() -> Option<PathBuf> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    let mut system = System::new().ok()?;
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
-    );
-    let exe = system
-        .processes()
-        .values()
-        .filter(|p| {
-            let name = p.name().to_string_lossy();
-            GAME_EXES.iter().any(|exe| exe.eq_ignore_ascii_case(&name))
-        })
-        .max_by_key(|p| p.start_time())?
-        .exe()?
-        .to_path_buf();
-    // `<channel>/Bin64/StarCitizen.exe`. Under Wine the path is Wine's own program instead.
-    let channel = exe.parent()?.parent()?.to_path_buf();
-    child(&channel, "USER")
-        .or(child(&channel, "Bin64"))
-        .map(|_| channel)
 }
 
 fn modified(file: &Path) -> Option<SystemTime> {

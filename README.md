@@ -54,8 +54,9 @@ Industries or Cloud Imperium Games.**
 - It reads frames from the game on your own computer, and nothing else over the network. It
   makes no other connections: no updates, analytics or crash reports.
 - It reads one value from your game profile, the telemetry passphrase, from
-  `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. To find that
-  folder it looks for Star Citizen in the list of running programs. It reads no other files.
+  `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. It looks for that
+  folder where you say (`--game`) and in the usual install places. It reads no other files, and
+  it never opens or looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
 - It writes no files and saves no history, except the action list when you ask for it with
   `--list-actions`. The PERF page's graphs hold the last two minutes of performance figures in
@@ -79,9 +80,10 @@ Industries or Cloud Imperium Games.**
    on. For the PERF page, also set **Game Telemetry Debug Info** to **Yes** (in `user.cfg`:
   `server.game.telemetry.debug.displayinfo = 1`). The game then adds its performance figures to
   the telemetry once a second; without it the PERF page says what to turn on.
-2. Start SC Watch MFD. It finds the passphrase in your game profile: in the running game's folder,
-   or under `Program Files\Roberts Space Industries\StarCitizen` on any drive (or in the usual
-   Wine and Lutris prefixes on Linux).
+2. Start SC Watch MFD. It finds the passphrase in your game profile, in the usual install places:
+   `Program Files\Roberts Space Industries\StarCitizen`, `Roberts Space Industries\StarCitizen`,
+   `Games\StarCitizen` or `StarCitizen` on any drive (or the usual Wine and Lutris prefixes on
+   Linux). Started from SC All-In-One 0.4.1 or later, it is told where your game is.
 3. If it can't, paste the passphrase from the same options page into the box it shows, or start
    it with `--game "D:\Games\StarCitizen"`. If you press **New Game Telemetry Passphrase** in the
    game, the MFD reads your profile again every few seconds; if it doesn't pick up the new one,
