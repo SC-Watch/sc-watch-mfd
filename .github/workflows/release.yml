@@ -66,6 +66,10 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
+      # Keeps the compiled dependencies and cargo-about between releases. A run
+      # only sees caches made on its own branch or tag, or on main.
+      - uses: Swatinem/rust-cache@v2
+
       # CIG's SDK builds its API types with protoc.
       - uses: arduino/setup-protoc@v3
         with:
