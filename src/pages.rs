@@ -21,10 +21,12 @@ pub enum Page {
     Pilot,
     System,
     Performance,
+    /// The ship's settings, which the player can change. Drawn by [`crate::config`].
+    Config,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 8] = [
         Page::Flight,
         Page::Ship,
         Page::Weapons,
@@ -32,6 +34,7 @@ impl Page {
         Page::Pilot,
         Page::System,
         Page::Performance,
+        Page::Config,
     ];
 
     /// The soft-key text.
@@ -44,6 +47,7 @@ impl Page {
             Page::Pilot => "PLT",
             Page::System => "SYS",
             Page::Performance => "PERF",
+            Page::Config => "CFG",
         }
     }
 
@@ -57,6 +61,7 @@ impl Page {
             Page::Pilot => "PILOT",
             Page::System => "SYSTEM",
             Page::Performance => "PERFORMANCE",
+            Page::Config => "CONFIGURATION",
         }
     }
 
@@ -146,6 +151,8 @@ pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
         Page::Pilot => pilot(ui, view.frame),
         Page::System => system(ui, view.frame, view.link),
         Page::Performance => perf::page(ui, view.frame, view.perf),
+        // The app draws it: it needs more than a view.
+        Page::Config => {}
     }
 }
 
@@ -569,14 +576,16 @@ mod tests {
         assert_eq!(Page::parse("weapons"), Some(Page::Weapons));
         assert_eq!(Page::parse("perf"), Some(Page::Performance));
         assert_eq!(Page::parse("performance"), Some(Page::Performance));
+        assert_eq!(Page::parse("cfg"), Some(Page::Config));
+        assert_eq!(Page::parse("config"), Some(Page::Config));
         assert_eq!(Page::parse("radar"), None);
     }
 
     #[test]
     fn the_title_keys_step_round_the_pages() {
         assert_eq!(Page::Flight.step(1), Page::Ship);
-        assert_eq!(Page::Flight.step(-1), Page::Performance);
-        assert_eq!(Page::Performance.step(1), Page::Flight);
+        assert_eq!(Page::Flight.step(-1), Page::Config);
+        assert_eq!(Page::Config.step(1), Page::Flight);
     }
 
     /// Draws every page for frames across the whole demo flight, and an empty frame. Any field

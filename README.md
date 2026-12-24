@@ -1,20 +1,22 @@
 # SC Watch MFD
 
-A read-only multi-function display (MFD) for Star Citizen. It reads the game's local telemetry and
-shows flight, ship, weapons, navigation, pilot, game and performance data on a second screen or a
-small monitor in a cockpit build. Its look follows the blue screens in the game's own cockpits.
+A multi-function display (MFD) for Star Citizen. It reads the game's local telemetry and shows
+flight, ship, weapons, navigation, pilot, game and performance data on a second screen or a small
+monitor in a cockpit build, and has switches for the ship's flight, gunnery and HUD settings. Its
+look follows the blue screens in the game's own cockpits.
 
 **This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space
 Industries or Cloud Imperium Games.**
 
 > **Status: early prototype.** It has connected to the live game and listed its actions; the
-> pages have mostly been tested against the mock game server in CIG's SDK.
+> pages have mostly been tested against the mock game server in CIG's SDK, and the switches on the
+> CFG page only against it.
 
 ## What it does
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Seven pages, picked by the soft keys along the top, keys **1**–**7**, or the **<** and **>** keys
+- Eight pages, picked by the soft keys along the top, keys **1**–**8**, or the **<** and **>** keys
   in the title bar along the foot (or the arrow keys):
 
   | Key | Page | Shows |
@@ -26,10 +28,11 @@ Industries or Cloud Imperium Games.**
   | PLT | Pilot | Health, oxygen, hunger, thirst, body temperature, heart rate, environment, crime stat, balance |
   | SYS | System | Game state, shard, connection, and a summary of the performance figures |
   | PERF | Performance | With Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time |
+  | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change, as switches you can press: see below |
 
 - **AUTO** (key **A**) picks the page from what you are doing: NAV in quantum travel, WPN in
   combat, FLT in the pilot seat, SHIP in another seat, PLT on foot, SYS in the menus. It never
-  picks PERF.
+  picks PERF or CFG.
 - Labels, units, number formats and warning limits come from CIG's field catalog, the same one
   CIG's StarDeck plugin uses.
 - Values turn amber or red when the catalog's limits say so (low fuel, low health, radiation).
@@ -42,11 +45,32 @@ Industries or Cloud Imperium Games.**
   sampled from screenshots; every shape is drawn by the program, and no game artwork, icons or
   fonts are used. See [docs/reference/ingame-screens.md](docs/reference/ingame-screens.md).
 
+## The CFG page
+
+It has the FLIGHT, GUNNERY and HUD tabs of the game's CONFIGURATION screen, with the same names in
+the same order. Press anywhere on a row to change that setting; the rows are sized for a finger.
+
+- **FLIGHT**: coupled mode, cruise mode, gravity compensation, G-safe, ESP, proximity assist, speed
+  limiter, headlights, light amplification.
+- **GUNNERY**: gimbals locked, precision lines, lag pips, fade pips, individual pips, magnify
+  symbology, staggered firing.
+- **HUD**: advanced HUD in SCM and in NAV, each only while the ship is in that master mode.
+
+Each press sends the game one action, once: the same action as the key binding for that setting. If
+the game refuses it, the page says why and does not try again. The switch shows what the game's
+telemetry says, so it moves when the ship's setting has really changed, and also when you change it
+in the ship. A row you can't use now is greyed out and says why.
+
+It needs **Game Telemetry Actions** set to **Yes** in the game's options, off by default; the other
+pages don't. The game offers apps no action for auto slowdown, boost disables G-safe, spacebrake
+enables boost, MFD casts and advanced HUD labels, so those are not on the page.
+
 ## What it does not do
 
-- It **never sends commands to the game**. It has no buttons that act in the game, and nothing it
-  reads makes it do anything. (The telemetry service can accept actions the player starts, such as
-  toggling the gear; this prototype does not use that.)
+- It **does nothing in the game by itself**. The CFG page is the only part that sends anything to
+  the game, only when you press a row, one action for each press. Nothing it reads makes it send an
+  action; it has no macros, timers or saved set-ups, and it never sends a key press or a mouse
+  click.
 - It shows only what the game's telemetry gives: no radar contacts, other players, targets,
   cargo or mining data.
 - It does not run on its own: Star Citizen must be running on the same computer with telemetry
@@ -54,8 +78,8 @@ Industries or Cloud Imperium Games.**
 
 ## How it uses your data
 
-- It reads frames from the game on your own computer, and nothing else over the network. It
-  makes no other connections: no updates, analytics or crash reports.
+- It reads frames from the game on your own computer, and sends the game the actions you press on
+  the CFG page. It makes no other connections: no updates, analytics or crash reports.
 - It reads one value from your game profile, the telemetry passphrase, from
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. It looks for that
   folder where you say (`--game`) and in the usual install places. It reads no other files, and
@@ -64,10 +88,10 @@ Industries or Cloud Imperium Games.**
 - It writes no files and saves no history, except the action list when you ask for it with
   `--list-actions`. The PERF page's graphs hold the last two minutes of performance figures in
   memory only; they are gone when the MFD closes.
-- It prints a line when it starts and when the link changes (waiting, connected, refused, lost),
-  with where the passphrase came from but never the passphrase. In a terminal that stays on the
-  screen; started from SC All-In-One, it goes to `sc-aio-output.log` in its folder, which the
-  module's page shows.
+- It prints a line when it starts, when the link changes (waiting, connected, refused, lost) and
+  for each press on the CFG page, with where the passphrase came from but never the passphrase. In
+  a terminal that stays on the screen; started from SC All-In-One, it goes to `sc-aio-output.log`
+  in its folder, which the module's page shows.
 
 ## Get it
 
@@ -82,7 +106,10 @@ Industries or Cloud Imperium Games.**
 1. In Star Citizen, open **Options > Comms, FOIP, VR & Head Tracking** and turn **Game Telemetry**
    on. For the PERF page, also set **Game Telemetry Debug Info** to **Yes** (in `user.cfg`:
   `server.game.telemetry.debug.displayinfo = 1`). The game then adds its performance figures to
-  the telemetry once a second; without it the PERF page says what to turn on.
+  the telemetry once a second; without it the PERF page says what to turn on. For the switches on
+  the CFG page, set **Game Telemetry Actions** to **Yes** (in `user.cfg`:
+  `server.game.telemetry.trigger.actions.enabled = 1`). That lets any app that has your telemetry
+  passphrase send the game the actions it offers, so leave it off if you don't use the page.
 2. Start SC Watch MFD. It finds the passphrase in your game profile, in the usual install places:
    `Program Files\Roberts Space Industries\StarCitizen`, `Roberts Space Industries\StarCitizen`,
    `Games\StarCitizen` or `StarCitizen` on any drive (or the usual Wine and Lutris prefixes on
@@ -103,7 +130,8 @@ sc-watch-mfd [options]
   --demo-at <seconds>    Start the demo this far into the flight (0-185).
   --address <host:port>  Where the game's telemetry listens (default 127.0.0.1:2942).
   --game <folder>        A Star Citizen folder to look in for the passphrase. Repeatable.
-  --page <name>          Stay on one page: flt, ship, wpn, nav, plt, sys or perf.
+  --page <name>          Stay on one page: flt, ship, wpn, nav, plt, sys, perf
+                         or cfg.
   --list-actions         Save the list of actions the game lets apps trigger, then quit.
   --out <file>           Where --list-actions saves it (Markdown, or CSV for a .csv name).
 ```

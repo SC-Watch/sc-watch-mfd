@@ -64,21 +64,33 @@ pub enum Switch {
     NotFitted,
 }
 
+/// The state of an on/off field itself, or `None` when the frame has no data for it.
+pub fn state(frame: &TelemetryStreamResponse, id: &str) -> Option<Switch> {
+    match def(id).read(frame)? {
+        Value::Bool(true)
+        | Value::Availability {
+            enabled: true,
+            active: true,
+        } => Some(Switch::On),
+        Value::Bool(false)
+        | Value::Availability {
+            enabled: true,
+            active: false,
+        } => Some(Switch::Off),
+        Value::Availability { enabled: false, .. } => Some(Switch::NotFitted),
+        _ => None,
+    }
+}
+
 /// The state of an on/off field, as its label reads, or `None` when the frame has no data for it.
 /// Some labels name the opposite of the field: DECOUPLE is lit when the ship is *not* coupled.
 pub fn switch(frame: &TelemetryStreamResponse, id: &str) -> Option<Switch> {
-    let def = def(id);
-    let on = match def.read(frame)? {
-        Value::Bool(on)
-        | Value::Availability {
-            enabled: true,
-            active: on,
-        } => on,
-        Value::Availability { enabled: false, .. } => return Some(Switch::NotFitted),
-        _ => return None,
-    };
-    let invert = matches!(def.access, Access::Toggle { invert: true, .. });
-    Some(if on != invert { Switch::On } else { Switch::Off })
+    let invert = matches!(def(id).access, Access::Toggle { invert: true, .. });
+    Some(match state(frame, id)? {
+        Switch::On if invert => Switch::Off,
+        Switch::Off if invert => Switch::On,
+        state => state,
+    })
 }
 
 /// The catalog's text for a field, or `—` when the frame has no data for it.

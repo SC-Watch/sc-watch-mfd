@@ -101,7 +101,7 @@ impl Report {
                     let holdable = list.iter().filter(|a| a.holdable).count();
                     format!(
                         "The game offers {} actions to trigger, {holdable} of them holdable. The MFD \
-                         triggers none.",
+                         sends only what you press on the CFG page.",
                         list.len()
                     )
                 }
@@ -191,7 +191,10 @@ mod tests {
         let actions = [action("v_lights", false), action("v_ifcs_speed_limiter_up", true)];
         assert_eq!(
             report.changes(&seen(&connected, Some(&profile), Some(&actions))),
-            ["The game offers 2 actions to trigger, 1 of them holdable. The MFD triggers none."]
+            [
+                "The game offers 2 actions to trigger, 1 of them holdable. The MFD sends only what you \
+              press on the CFG page."
+            ]
         );
         assert!(
             report

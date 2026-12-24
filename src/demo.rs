@@ -541,21 +541,126 @@ fn weapons(t: f64) -> WeaponsFrame {
     }
 }
 
-/// The actions the demo game offers: real names and categories, from the snapshot of the game's
-/// list in CIG's StarDeck plugin, and whether each is holdable.
+/// The actions the demo game offers: real names and categories, from the game's own list
+/// (docs/actions), and whether each is holdable.
 pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("v_lights", "lights_controller", false),
+    ("v_lights_off", "lights_controller", false),
+    ("v_lights_on", "lights_controller", false),
     ("mobiglas", "player", false),
     ("emote_wave", "player_emotes", false),
+    ("v_light_amplification_off", "seat_general", false),
+    ("v_light_amplification_on", "seat_general", false),
     ("v_toggle_all_doors", "seat_general", false),
     ("v_toggle_landing_system", "spaceship_movement", false),
-    ("v_ifcs_vector_decoupling_toggle", "spaceship_movement", false),
+    ("v_flight_advanced_hud_off", "spaceship_movement", false),
+    ("v_flight_advanced_hud_on", "spaceship_movement", false),
+    ("v_ifcs_gravity_compensation_off", "spaceship_movement", false),
+    ("v_ifcs_gravity_compensation_on", "spaceship_movement", false),
+    ("v_ifcs_gsafe_off", "spaceship_movement", false),
+    ("v_ifcs_gsafe_on", "spaceship_movement", false),
+    ("v_ifcs_proximity_assist_off", "spaceship_movement", false),
+    ("v_ifcs_proximity_assist_on", "spaceship_movement", false),
+    ("v_ifcs_speed_limiter_off", "spaceship_movement", false),
+    ("v_ifcs_speed_limiter_on", "spaceship_movement", false),
+    ("v_ifcs_throttle_swap_mode", "spaceship_movement", false),
+    ("v_ifcs_toggle_esp", "spaceship_movement", false),
+    ("v_ifcs_vector_decoupling_off", "spaceship_movement", false),
+    ("v_ifcs_vector_decoupling_on", "spaceship_movement", false),
     ("v_ifcs_speed_limiter_up", "spaceship_movement", true),
     ("v_master_mode_set_nav", "spaceship_movement", false),
     ("v_power_toggle", "spaceship_power", false),
     ("v_toggle_qdrive_engagement", "spaceship_quantum", false),
     ("v_invoke_ping", "spaceship_radar", true),
+    ("v_weapon_gimbals_state_set_locked", "spaceship_weapons", false),
+    ("v_weapon_gimbals_state_set_unlocked", "spaceship_weapons", false),
+    (
+        "v_weapon_pip_combination_type_set_combined_weapon_group",
+        "spaceship_weapons",
+        false,
+    ),
+    (
+        "v_weapon_pip_combination_type_set_single",
+        "spaceship_weapons",
+        false,
+    ),
+    ("v_weapon_pip_fade_off", "spaceship_weapons", false),
+    ("v_weapon_pip_fade_on", "spaceship_weapons", false),
+    ("v_weapon_pip_prec_line_off", "spaceship_weapons", false),
+    ("v_weapon_pip_prec_line_on", "spaceship_weapons", false),
+    ("v_weapon_pip_set_lag", "spaceship_weapons", false),
+    ("v_weapon_pip_set_lead", "spaceship_weapons", false),
+    ("v_weapon_staggered_fire_off", "spaceship_weapons", false),
+    ("v_weapon_staggered_fire_on", "spaceship_weapons", false),
+    ("v_weapon_ui_scale_off", "spaceship_weapons", false),
+    ("v_weapon_ui_scale_on", "spaceship_weapons", false),
 ];
+
+/// What an action of the CFG page does to a frame. The demo's frames are made beforehand, so the
+/// switches need this to move.
+pub fn press(frame: &mut TelemetryStreamResponse, action: &str) {
+    let vehicle = frame.vehicle.as_mut().and_then(|v| v.state.as_mut());
+    let scm = |v: &VehicleState| {
+        v.master_mode
+            .as_ref()
+            .is_some_and(|m| m.mode == VehicleMasterMode::Scm as i32)
+    };
+    if let Some(vehicle) = vehicle {
+        let scm = scm(vehicle);
+        match action {
+            "v_lights_on" => vehicle.lights_enabled = true,
+            "v_lights_off" => vehicle.lights_enabled = false,
+            _ => {}
+        }
+        if let Some(s) = vehicle.flight.as_mut().and_then(|f| f.settings.as_mut()) {
+            let set = |setting: &mut Option<Availability>, to: fn(bool) -> bool| {
+                if let Some(setting) = setting {
+                    setting.active = to(setting.active);
+                }
+            };
+            match action {
+                "v_ifcs_vector_decoupling_off" => set(&mut s.ifcs_coupled, |_| true),
+                "v_ifcs_vector_decoupling_on" => set(&mut s.ifcs_coupled, |_| false),
+                "v_ifcs_throttle_swap_mode" => set(&mut s.ifcs_cruise_mode, |on| !on),
+                "v_ifcs_gravity_compensation_on" => set(&mut s.ifcs_gravity_compensation, |_| true),
+                "v_ifcs_gravity_compensation_off" => set(&mut s.ifcs_gravity_compensation, |_| false),
+                "v_ifcs_gsafe_on" => set(&mut s.ifcs_g_safe, |_| true),
+                "v_ifcs_gsafe_off" => set(&mut s.ifcs_g_safe, |_| false),
+                "v_ifcs_toggle_esp" => set(&mut s.ifcs_esp, |on| !on),
+                "v_ifcs_proximity_assist_on" => set(&mut s.ifcs_proximity_assist, |_| true),
+                "v_ifcs_proximity_assist_off" => set(&mut s.ifcs_proximity_assist, |_| false),
+                "v_ifcs_speed_limiter_on" => set(&mut s.ifcs_speed_limiter, |_| true),
+                "v_ifcs_speed_limiter_off" => set(&mut s.ifcs_speed_limiter, |_| false),
+                "v_light_amplification_on" => s.flight_light_amplification = true,
+                "v_light_amplification_off" => s.flight_light_amplification = false,
+                "v_flight_advanced_hud_on" if scm => s.advanced_hud_enabled_scm = true,
+                "v_flight_advanced_hud_off" if scm => s.advanced_hud_enabled_scm = false,
+                "v_flight_advanced_hud_on" => s.advanced_hud_enabled_nav = true,
+                "v_flight_advanced_hud_off" => s.advanced_hud_enabled_nav = false,
+                _ => {}
+            }
+        }
+    }
+    if let Some(s) = frame.weapons.as_mut().and_then(|w| w.settings.as_mut()) {
+        match action {
+            "v_weapon_gimbals_state_set_locked" => s.gimbals_locked = true,
+            "v_weapon_gimbals_state_set_unlocked" => s.gimbals_locked = false,
+            "v_weapon_pip_prec_line_on" => s.precision_lines = true,
+            "v_weapon_pip_prec_line_off" => s.precision_lines = false,
+            "v_weapon_pip_set_lag" => s.use_lag_pips = true,
+            "v_weapon_pip_set_lead" => s.use_lag_pips = false,
+            "v_weapon_pip_fade_on" => s.use_fading_pips = true,
+            "v_weapon_pip_fade_off" => s.use_fading_pips = false,
+            "v_weapon_pip_combination_type_set_single" => s.use_single_pips = true,
+            "v_weapon_pip_combination_type_set_combined_weapon_group" => s.use_single_pips = false,
+            "v_weapon_ui_scale_on" => s.magnified_ui = true,
+            "v_weapon_ui_scale_off" => s.magnified_ui = false,
+            "v_weapon_staggered_fire_on" => s.staggered_fire = true,
+            "v_weapon_staggered_fire_off" => s.staggered_fire = false,
+            _ => {}
+        }
+    }
+}
 
 /// CIG's mock game server, playing the demo flight from `from` seconds on, again and again, and
 /// offering [`ACTIONS`]. Keep it alive for as long as it should serve.

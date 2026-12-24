@@ -11,6 +11,7 @@ use crate::perf::History;
 use sc_telemetry_client::stream::ConnectionStatus;
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
+use crate::config::{self, Panel};
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
 use crate::report::{self, Report, Seen};
@@ -44,6 +45,7 @@ pub struct App {
     rate: f64,
     perf: History,
     scale: Scale,
+    config: Panel,
 }
 
 impl App {
@@ -52,7 +54,7 @@ impl App {
         // `Scale` takes the zoom keys instead, so they add to the size that fits the window.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         report::say(&format!(
-            "SC Watch MFD {} started. Unofficial; it only reads the game's telemetry.",
+            "SC Watch MFD {} started. Unofficial; it changes only what you press on the CFG page.",
             env!("CARGO_PKG_VERSION")
         ));
         let mut link = Link::new(settings.addr, settings.game_folders);
@@ -78,6 +80,7 @@ impl App {
             rate: 0.0,
             perf: History::default(),
             scale: Scale::default(),
+            config: Panel::default(),
         }
     }
 
@@ -142,6 +145,7 @@ impl App {
                 Key::Num5,
                 Key::Num6,
                 Key::Num7,
+                Key::Num8,
             ];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
@@ -324,7 +328,7 @@ impl App {
     }
 }
 
-/// What the game offered when the session connected: the MFD lists actions, it doesn't send them.
+/// What the game offered when the session connected.
 fn actions_line(actions: Option<&[sc_telemetry_proto::v1::TriggerableAction]>) -> String {
     match actions {
         None => "—".to_owned(),
@@ -362,6 +366,9 @@ impl eframe::App for App {
         self.watch_sequence(frame.as_ref());
         if let Some(frame) = &frame {
             self.perf.record(frame, Instant::now());
+        }
+        for line in self.config.follow(frame.as_ref(), Instant::now()) {
+            report::say(&line);
         }
         let stale = self.stale(&status);
         if self.auto
@@ -414,7 +421,22 @@ impl eframe::App for App {
                         link: &link,
                         perf: &self.perf,
                     };
-                    pages::draw(ui, self.page, &view);
+                    if self.page == Page::Config {
+                        self.link.look_for_actions();
+                        let actions = self.link.actions();
+                        let game = config::Game {
+                            frame,
+                            actions: actions.as_deref().unwrap_or_default(),
+                            stale,
+                        };
+                        // The only place that sends anything to the game: a press on a row.
+                        if let Some(press) = self.config.page(ui, &game, Instant::now()) {
+                            let answer = self.link.trigger(press.action());
+                            self.config.sent(press, answer, Instant::now());
+                        }
+                    } else {
+                        pages::draw(ui, self.page, &view);
+                    }
                     if stale {
                         let rect = ui.max_rect();
                         ui.painter().text(

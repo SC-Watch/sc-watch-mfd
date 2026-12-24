@@ -2,11 +2,15 @@
 //! passphrase came from.
 
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sc_telemetry_client::stream::{self, ConnectionStatus, Dial, GameTask, Receivers};
-use sc_telemetry_client::{Passphrase, TrackedContract};
-use sc_telemetry_proto::v1::{TelemetryStreamResponse, TriggerableAction};
+use sc_telemetry_client::{
+    ClientError, Passphrase, TrackedContract, list_triggerable_actions, trigger_game_action,
+};
+use sc_telemetry_proto::v1::{TelemetryStreamResponse, TriggerGameActionStatus, TriggerableAction};
 
 use crate::profile;
 
@@ -42,6 +46,30 @@ pub fn from_environment() -> Option<Result<Option<Passphrase>, String>> {
     Some(Passphrase::parse(&text).map_err(|e| format!("SC_TELEMETRY_PASSPHRASE: {e}.")))
 }
 
+/// The game's list of actions that apps can trigger.
+pub type Actions = Arc<[TriggerableAction]>;
+
+/// What became of an action: the game took it, or why not, for the player.
+pub type Answer = Result<(), String>;
+
+fn answer(result: Result<TriggerGameActionStatus, ClientError>) -> Answer {
+    let why = match result {
+        Ok(TriggerGameActionStatus::Ok) => return Ok(()),
+        Ok(TriggerGameActionStatus::MapInactive) => "not available where you are now.",
+        Ok(TriggerGameActionStatus::Filtered) => "the game is blocking it, as in a menu or a cutscene.",
+        Ok(TriggerGameActionStatus::RateLimited) => "too soon after the last one; press again.",
+        Ok(TriggerGameActionStatus::UnknownAction) => "the game doesn't offer this action.",
+        Ok(
+            TriggerGameActionStatus::Failed
+            | TriggerGameActionStatus::HoldNotAllowed
+            | TriggerGameActionStatus::Unspecified,
+        ) => "the game could not do it.",
+        Err(ClientError::Unauthenticated) => "the game refused the passphrase.",
+        Err(e) => return Err(format!("no answer from the game ({e}).")),
+    };
+    Err(why.to_owned())
+}
+
 /// How often to look in the profile again while there is no passphrase, or after the game
 /// refused the one we had (the player may have made a new one).
 const LOOKUP_EVERY: Duration = Duration::from_secs(3);
@@ -58,8 +86,15 @@ pub struct Link {
     /// Why no passphrase is in use, for the player.
     pub problem: Option<String>,
     last_lookup: Option<Instant>,
+    /// The action list as [`Link::look_for_actions`] last got it, and when that asked.
+    late_actions: Arc<Mutex<Option<Actions>>>,
+    asked_actions: Option<Instant>,
     #[cfg(feature = "demo")]
     _demo: Option<sc_telemetry_mock::MockServer>,
+    /// The actions the demo game took. Its frames are made beforehand, so [`Link::frame`] shows
+    /// what the actions did to them.
+    #[cfg(feature = "demo")]
+    demo_took: Arc<Mutex<Vec<&'static str>>>,
 }
 
 impl Link {
@@ -80,8 +115,12 @@ impl Link {
             source: None,
             problem: None,
             last_lookup: None,
+            late_actions: Arc::default(),
+            asked_actions: None,
             #[cfg(feature = "demo")]
             _demo: None,
+            #[cfg(feature = "demo")]
+            demo_took: Arc::default(),
         }
     }
 
@@ -153,6 +192,8 @@ impl Link {
         self.passphrase = passphrase;
         self.source = Some(source);
         self.problem = None;
+        self.late_actions = Arc::default();
+        self.asked_actions = None;
     }
 
     /// Call once per repaint: looks in the profile again when there is nothing to connect
@@ -175,13 +216,67 @@ impl Link {
             .map_or_else(ConnectionStatus::disconnected, |r| r.status.borrow().clone())
     }
 
-    /// The actions the game offered when this session connected, or `None` with no session.
-    pub fn actions(&self) -> Option<std::sync::Arc<[TriggerableAction]>> {
-        self.receivers.as_ref()?.actions.borrow().clone()
+    /// The actions the game offers, or `None` with no session.
+    pub fn actions(&self) -> Option<Actions> {
+        let at_connect = self.receivers.as_ref()?.actions.borrow().clone()?;
+        if at_connect.is_empty()
+            && let Some(late) = self.late_actions.lock().expect("no panic while held").clone()
+        {
+            return Some(late);
+        }
+        Some(at_connect)
+    }
+
+    /// Asks for the action list again, every few seconds, while it is empty: the game tells it
+    /// once, on connecting, and the player may turn Game Telemetry Actions on after that. This
+    /// only reads the list.
+    pub fn look_for_actions(&mut self) {
+        let due = self.asked_actions.is_none_or(|at| at.elapsed() >= LOOKUP_EVERY);
+        if !due || !self.actions().is_some_and(|list| list.is_empty()) {
+            return;
+        }
+        let Some(game) = self.receivers.as_ref().and_then(|r| r.channel.borrow().clone()) else {
+            return;
+        };
+        self.asked_actions = Some(Instant::now());
+        let late = self.late_actions.clone();
+        self.runtime.spawn(async move {
+            if let Ok(list) = list_triggerable_actions(&game).await {
+                *late.lock().expect("no panic while held") = Some(list.into());
+            }
+        });
+    }
+
+    /// Sends one action to the game, once. Call it only for a press by the player: CIG's terms
+    /// allow no other cause. The answer comes later; if it is never sent, the link is gone.
+    pub fn trigger(&self, action: &'static str) -> Receiver<Answer> {
+        let (tell, told) = channel();
+        let game = self.receivers.as_ref().and_then(|r| r.channel.borrow().clone());
+        let Some(game) = game else {
+            let _ = tell.send(Err("the MFD is not connected to the game.".to_owned()));
+            return told;
+        };
+        #[cfg(feature = "demo")]
+        let demo = (self.source == Some(Source::Demo)).then(|| self.demo_took.clone());
+        self.runtime.spawn(async move {
+            let answer = answer(trigger_game_action(&game, action, None).await);
+            #[cfg(feature = "demo")]
+            if let (Ok(()), Some(took)) = (&answer, demo) {
+                took.lock().expect("no panic while held").push(action);
+            }
+            let _ = tell.send(answer);
+        });
+        told
     }
 
     pub fn frame(&self) -> Option<TelemetryStreamResponse> {
-        self.receivers.as_ref()?.frames.borrow().clone()
+        #[allow(unused_mut)]
+        let mut frame = self.receivers.as_ref()?.frames.borrow().clone()?;
+        #[cfg(feature = "demo")]
+        for action in self.demo_took.lock().expect("no panic while held").iter() {
+            crate::demo::press(&mut frame, action);
+        }
+        Some(frame)
     }
 
     pub fn contract(&self) -> Option<TrackedContract> {
@@ -245,6 +340,67 @@ mod tests {
         link.connect_typed("  right one ").expect("printable text parses");
         assert_eq!(link.source, Some(Source::Typed));
         assert!(eventually(&link, |l| l.frame().is_some()));
+    }
+
+    #[test]
+    fn an_action_reaches_the_game_once_and_its_answer_comes_back() {
+        let game = tokio::runtime::Runtime::new().expect("a runtime for the mock game");
+        let server = game.block_on(
+            MockServer::builder()
+                .frames(crate::demo::frames(30.0))
+                .actions([("v_lights_on", "lights_controller")])
+                .trigger_status_for("v_lights_off", TriggerGameActionStatus::Filtered)
+                .passphrase("right one")
+                .start(),
+        );
+        let mut link = Link::new(server.addr().to_string(), Vec::new());
+        let wait = Duration::from_secs(5);
+        let unsent = link.trigger("v_lights_on").recv_timeout(wait);
+        assert!(unsent.expect("an answer").is_err(), "not connected yet");
+        link.connect_typed("right one").expect("printable text parses");
+        assert!(eventually(&link, |l| l.frame().is_some()));
+        assert_eq!(link.trigger("v_lights_on").recv_timeout(wait), Ok(Ok(())));
+        let refused = link
+            .trigger("v_lights_off")
+            .recv_timeout(wait)
+            .expect("an answer");
+        assert!(refused.is_err_and(|why| why.contains("menu")));
+        let calls = game.block_on(server.wait_for_trigger_calls(2, wait));
+        assert_eq!(calls, ["v_lights_on", "v_lights_off"]);
+    }
+
+    #[test]
+    fn an_empty_action_list_is_asked_for_again() {
+        let game = tokio::runtime::Runtime::new().expect("a runtime for the mock game");
+        let server = game.block_on(
+            MockServer::builder()
+                .frames(crate::demo::frames(30.0))
+                .passphrase("right one")
+                .start(),
+        );
+        let mut link = Link::new(server.addr().to_string(), Vec::new());
+        link.connect_typed("right one").expect("printable text parses");
+        assert!(eventually(&link, |l| l.actions().is_some_and(|a| a.is_empty())));
+        link.look_for_actions();
+        link.look_for_actions();
+        let wait = Duration::from_secs(5);
+        let calls = game.block_on(server.wait_for_list_actions_calls(2, wait));
+        assert_eq!(
+            calls.len(),
+            2,
+            "one on connecting, one again, and not yet a third"
+        );
+        let lights = TriggerableAction {
+            action_name: "v_lights".to_owned(),
+            ..TriggerableAction::default()
+        };
+        assert!(eventually(&link, |l| l
+            .late_actions
+            .lock()
+            .expect("held by none")
+            .is_some()));
+        *link.late_actions.lock().expect("held by none") = Some(vec![lights].into());
+        assert_eq!(link.actions().map(|a| a.len()), Some(1));
     }
 
     #[test]

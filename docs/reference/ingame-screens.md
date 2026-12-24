@@ -33,6 +33,16 @@ the right: ENABLE COUPLED MODE (on), ENABLE CRUISE MODE (off), ENABLE GRAVITY CO
 ENABLE AUTO SLOWDOWN (on). A switch that is on is a green track with the knob at the right; one
 that is off has a blue-grey knob at the left. This screen is greyer than the others.
 
+Its full lists, read from a video of another ship's orange screen (2026-12-24). The MFD's CFG page
+has them in this order, less the ones marked *, for which the game offers apps no action:
+
+- FLIGHT: ENABLE COUPLED MODE, ENABLE CRUISE MODE, ENABLE GRAVITY COMPENSATION, ENABLE AUTO
+  SLOWDOWN*, ENABLE G-SAFE, BOOST DISABLES G-SAFE*, SPACEBRAKE ENABLES BOOST*, ENABLE ESP, ENABLE
+  PROXIMITY ASSIST, SPEED LIMITER, ENABLE HEADLIGHTS, ENABLE LIGHT AMPLIFICATION.
+- GUNNERY: GIMBALS LOCKED, SHOW PRECISION LINES, SHOW LAG PIPS, FADE PIPS, ENABLE INDIVIDUAL PIPS,
+  MAGNIFY SYMBOLOGY, ENABLE STAGGERED FIRING.
+- HUD: ENABLE MFD CASTS*, ADVANCED HUD - SCM, ADVANCED HUD - NAV, ADVANCED HUD - LABELS*.
+
 ## Colours
 
 Sampled from the screenshots (brightest 2 % and median of each area), then rounded. The names are

@@ -5,16 +5,16 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Label, Painter, Pos2, Rect, RichText, Sense,
-    Shape, Stroke, StrokeKind, Ui, Vec2, pos2, text::LayoutJob, text::TextFormat, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Label, Painter, Pos2, Rect, RichText, Role,
+    Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, text::TextFormat, vec2,
 };
 use sc_field_catalog::NO_DATA;
 use sc_telemetry_proto::v1::vehicle_annunciator::AnnunciatorState;
 
 use crate::read::{Level, Reading, Switch};
 use crate::theme::{
-    self, AMBER, BG, BRIGHT, CYAN, FAINT, GREY, HATCH, LINE, MUTED, OFF, ON, ON_TRACK, PANEL, RED, ROUND,
-    ROW, STRIP, TEAL, mono, sans,
+    self, AMBER, BG, BRIGHT, CYAN, DIM, FAINT, GREY, HATCH, LINE, MUTED, OFF, ON, ON_TRACK, PANEL, RED,
+    ROUND, ROW, STRIP, TEAL, mono, sans,
 };
 
 /// Whether flashing things are lit right now: twice a second.
@@ -183,28 +183,15 @@ pub fn switch(ui: &mut Ui, width: f32, label: &str, state: Option<Switch>) {
         pos2(inner.right() - 36.0, inner.center().y - 7.0),
         vec2(30.0, 14.0),
     );
-    let round = CornerRadius::same(7);
-    painter.rect_filled(pill, round, track);
-    painter.rect_stroke(pill, round, Stroke::new(1.2, edge), StrokeKind::Inside);
-    match knob {
-        Some((colour, right)) => {
-            let x = if right {
-                pill.right() - 7.0
-            } else {
-                pill.left() + 7.0
-            };
-            painter.circle_filled(pos2(x, pill.center().y), 4.5, colour);
-        }
-        None if state == Some(Switch::NotFitted) => {
-            painter.line_segment(
-                [
-                    pill.left_center() + vec2(8.0, 0.0),
-                    pill.right_center() - vec2(8.0, 0.0),
-                ],
-                Stroke::new(1.0, FAINT),
-            );
-        }
-        None => {}
+    slide(&painter, pill, track, edge, knob);
+    if state == Some(Switch::NotFitted) {
+        painter.line_segment(
+            [
+                pill.left_center() + vec2(8.0, 0.0),
+                pill.right_center() - vec2(8.0, 0.0),
+            ],
+            Stroke::new(1.0, FAINT),
+        );
     }
     painter.text(
         pos2(inner.left() + 8.0, inner.center().y),
@@ -212,6 +199,127 @@ pub fn switch(ui: &mut Ui, width: f32, label: &str, state: Option<Switch>) {
         label,
         sans(theme::SMALL + 1.0),
         text,
+    );
+}
+
+/// A slide switch in `pill`: its track, its edge, and a knob at the right or left, if any.
+fn slide(painter: &Painter, pill: Rect, track: Color32, edge: Color32, knob: Option<(Color32, bool)>) {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let round = CornerRadius::same((pill.height() / 2.0) as u8);
+    painter.rect_filled(pill, round, track);
+    painter.rect_stroke(pill, round, Stroke::new(1.2, edge), StrokeKind::Inside);
+    if let Some((colour, right)) = knob {
+        let in_from_end = pill.height() / 2.0;
+        let x = if right {
+            pill.right() - in_from_end
+        } else {
+            pill.left() + in_from_end
+        };
+        painter.circle_filled(pos2(x, pill.center().y), in_from_end - 2.5, colour);
+    }
+}
+
+/// How a row of the CFG page stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// On or off, and the player can change it.
+    Ready(bool),
+    /// Pressed: this is asked of the game, and the telemetry doesn't show it yet.
+    Waiting(bool),
+    /// It can't be changed now, and why. Its state, if known.
+    Locked(Option<bool>, &'static str),
+}
+
+/// A setting the player can press, anywhere on the row: large, for fingers. Returns whether it
+/// was pressed.
+pub fn setting_row(ui: &mut Ui, width: f32, height: f32, label: &str, row: Row) -> bool {
+    let ready = matches!(row, Row::Ready(_));
+    let sense = if ready { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
+    let shown_on = match row {
+        Row::Ready(on) | Row::Waiting(on) => Some(on),
+        Row::Locked(on, _) => on,
+    };
+    response.widget_info(|| WidgetInfo::selected(Role::Switch, ready, shown_on == Some(true), label));
+    let painter = ui.painter_at(rect);
+    let (fill, line) = if ready && response.is_pointer_button_down_on() {
+        (TEAL, BRIGHT)
+    } else if ready && (response.hovered() || response.has_focus()) {
+        (STRIP, CYAN)
+    } else {
+        (ROW, LINE)
+    };
+    painter.rect_filled(rect, ROUND, fill);
+    painter.rect_stroke(rect, ROUND, Stroke::new(1.0, line), StrokeKind::Inside);
+
+    let y = rect.center().y;
+    let (mark, text) = if ready || matches!(row, Row::Waiting(_)) {
+        (CYAN, BRIGHT)
+    } else {
+        (FAINT, DIM)
+    };
+    let left = rect.left() + 14.0;
+    painter.add(Shape::convex_polygon(
+        vec![pos2(left, y - 5.0), pos2(left + 7.0, y), pos2(left, y + 5.0)],
+        mark,
+        Stroke::NONE,
+    ));
+    let galley = spaced(&painter, label, sans(theme::BODY + 1.0), text, 0.8);
+    painter.galley(pos2(left + 18.0, y - galley.size().y / 2.0), galley, text);
+
+    let pill = Rect::from_min_size(pos2(rect.right() - 14.0 - 54.0, y - 13.0), vec2(54.0, 26.0));
+    let (track, edge, knob) = match row {
+        Row::Ready(true) => (ON_TRACK, ON, Some((ON, true))),
+        Row::Ready(false) => (PANEL, OFF, Some((GREY, false))),
+        Row::Waiting(on) => (PANEL, AMBER, Some((AMBER, on))),
+        Row::Locked(on, _) => (PANEL, FAINT, on.map(|on| (FAINT, on))),
+    };
+    slide(&painter, pill, track, edge, knob);
+    let aside = match row {
+        Row::Ready(_) => None,
+        Row::Waiting(_) => Some(("SENT", AMBER)),
+        Row::Locked(_, why) => Some((why, DIM)),
+    };
+    if let Some((aside, colour)) = aside {
+        painter.text(
+            pos2(pill.left() - 12.0, y),
+            Align2::RIGHT_CENTER,
+            aside,
+            sans(theme::SMALL),
+            colour,
+        );
+    }
+    ready && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// A key for a tab across the head of a page, filled when chosen. Returns whether it was pressed.
+pub fn tab_key(ui: &mut Ui, width: f32, height: f32, label: &str, chosen: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Tab, true, chosen, label));
+    let (fill, colour) = if chosen {
+        (TEAL, BRIGHT)
+    } else if response.hovered() || response.has_focus() {
+        (STRIP, CYAN)
+    } else {
+        (ROW, CYAN)
+    };
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, ROUND, fill);
+    painter.rect_stroke(rect, ROUND, Stroke::new(1.2, CYAN), StrokeKind::Inside);
+    let galley = spaced(&painter, label, sans(theme::BODY + 1.0), colour, 2.0);
+    painter.galley(rect.center() - galley.size() / 2.0, galley, colour);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+}
+
+/// A line of small text in a fixed height, so what is above it doesn't move when it changes.
+pub fn footnote(ui: &mut Ui, height: f32, text: &str, colour: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter_at(rect).text(
+        rect.left_center(),
+        Align2::LEFT_CENTER,
+        text,
+        sans(theme::SMALL),
+        colour,
     );
 }
 
