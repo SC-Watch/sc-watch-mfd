@@ -13,6 +13,7 @@ mod perf;
 mod profile;
 mod read;
 mod report;
+mod scale;
 mod theme;
 mod widgets;
 
@@ -46,6 +47,7 @@ Options:
 
 The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
 Keys: 1-7 pick a page, the arrow keys step through them, A goes back to automatic.
+Everything grows with the window; Ctrl + and Ctrl - adjust the size, Ctrl 0 resets it.
 
 This project is unofficial and independent. It is neither endorsed nor supported by
 Roberts Space Industries or Cloud Imperium Games.";
@@ -133,8 +135,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("SC Watch MFD")
-            .with_inner_size([840.0, 620.0])
-            .with_min_inner_size([680.0, 520.0]),
+            .with_inner_size(scale::DEFAULT)
+            .with_min_inner_size(scale::LEAST),
         ..Default::default()
     };
     let settings = args.settings;

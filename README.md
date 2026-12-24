@@ -34,6 +34,9 @@ Industries or Cloud Imperium Games.**
   CIG's StarDeck plugin uses.
 - Values turn amber or red when the catalog's limits say so (low fuel, low health, radiation).
   **NO NEW DATA** appears when the game stops sending frames.
+- Everything grows with the window, keys included, so it can be read and touched full screen: on a
+  1920×1200 touch screen it is almost twice as large as in the window it opens with. **Ctrl +** and
+  **Ctrl −** adjust the size and **Ctrl 0** goes back; the adjustment lasts until the MFD closes.
 - The look follows the blue screens in the game's cockpits: a navy screen, cyan keys, near-white
   values, slide switches, rows of pips and a title bar with **<** and **>**. The colours were
   sampled from screenshots; every shape is drawn by the program, and no game artwork, icons or

@@ -14,6 +14,7 @@ use sc_telemetry_proto::v1::TelemetryStreamResponse;
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
 use crate::report::{self, Report, Seen};
+use crate::scale::Scale;
 use crate::theme::{
     self, AMBER, BG, BRIGHT, CYAN, DIM, LINE, MUTED, PANEL, RED, ROUND, ROW, TEAL, mono, sans,
 };
@@ -42,11 +43,14 @@ pub struct App {
     rate_from: Option<(Instant, u64)>,
     rate: f64,
     perf: History,
+    scale: Scale,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
         theme::install(&cc.egui_ctx);
+        // `Scale` takes the zoom keys instead, so they add to the size that fits the window.
+        cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         report::say(&format!(
             "SC Watch MFD {} started. Unofficial; it only reads the game's telemetry.",
             env!("CARGO_PKG_VERSION")
@@ -73,6 +77,7 @@ impl App {
             rate_from: None,
             rate: 0.0,
             perf: History::default(),
+            scale: Scale::default(),
         }
     }
 
@@ -365,6 +370,7 @@ impl eframe::App for App {
             self.page = pages::auto_page(frame);
         }
         self.keys(ui);
+        self.scale.update(ui.ctx());
 
         let keys = Frame::new().fill(BG).inner_margin(Margin {
             left: 10,
