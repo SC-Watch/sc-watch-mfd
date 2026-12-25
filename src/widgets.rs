@@ -366,7 +366,10 @@ pub fn deck_key(ui: &Ui, rect: Rect, id: Id, key: &DeckKey<'_>) -> Response {
         let format = TextFormat::simple(sans(theme::SMALL - 1.0), colour);
         word.append(text, 0.0, format);
     };
-    say(key.word, key.colour);
+    // Even an empty text would count as a line, and lift the label.
+    if !key.word.is_empty() {
+        say(key.word, key.colour);
+    }
     if key.takes_holding {
         say(if key.word.is_empty() { "HOLD" } else { "  ·  HOLD" }, AMBER);
     }
