@@ -11,6 +11,7 @@ mod control;
 mod deck;
 #[cfg_attr(not(feature = "demo"), allow(dead_code))]
 mod demo;
+mod focus;
 mod link;
 mod pages;
 mod perf;
@@ -53,6 +54,8 @@ Options:
 The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
 Keys: 1-7 pick a page, the arrow keys step through them, A goes back to automatic.
 Everything grows with the window; Ctrl + and Ctrl - adjust the size, Ctrl 0 resets it.
+On KDE Plasma, KEEP THE GAME IN FOCUS on the SYS page lets you tap the MFD while the game keeps
+the keyboard. It adds a window rule to KDE's list; the keys above need it off.
 
 This project is unofficial and independent. It is neither endorsed nor supported by
 Roberts Space Industries or Cloud Imperium Games.";
@@ -139,7 +142,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("SC Watch MFD")
+            .with_title(focus::TITLE)
             .with_inner_size(scale::DEFAULT)
             .with_min_inner_size(scale::LEAST),
         ..Default::default()

@@ -3175,7 +3175,7 @@ dependencies = [
 
 [[package]]
 name = "sc-watch-mfd"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "chrono",
  "eframe",
@@ -3186,6 +3186,7 @@ dependencies = [
  "sc-telemetry-proto",
  "tempfile",
  "tokio",
+ "zbus",
 ]
 
 [[package]]

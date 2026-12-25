@@ -12,8 +12,10 @@ Industries or Cloud Imperium Games.**
 **How it uses your data.** It reads the game's telemetry on your own computer and makes no other
 connections: no updates, analytics or crash reports. It reads one value from your game profile, the
 telemetry passphrase, keeps it in memory only, and never writes it down, logs it or shows it. It
-writes no files and saves no history (except the action list, when you ask for it with
-`--list-actions`); the two-minute performance graphs live in memory only.
+saves no history and writes only two things, when you ask for them: the action list with
+`--list-actions`, and, on KDE Plasma, one rule in KDE's window rules with *KEEP THE GAME IN FOCUS*
+(it reads those rules to show whether that is on). The two-minute performance graphs live in memory
+only.
 
 **What it does in the game.** Only what you press: each press of a button or switch sends the game
 one action, once. The buttons on the screen change by themselves with what you are doing, but

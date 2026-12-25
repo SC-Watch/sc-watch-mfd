@@ -26,7 +26,7 @@ Industries or Cloud Imperium Games.**
   | WPN | Weapons | Master mode, weapons and their state, preset, decoys and noise, warnings | Combat, or turret in a turret |
   | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract | Quantum travel |
   | PLT | Pilot | Health, oxygen, hunger, thirst, body temperature, heart rate, environment, crime stat, balance | On foot |
-  | SYS | System | Two tabs. STATUS: game state, shard, connection. PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
+  | SYS | System | Two tabs. STATUS: game state, shard, connection, and on KDE Plasma [a switch that keeps the game in focus](#keep-the-game-in-focus-kde-plasma). PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
   | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
 
 - **AUTO** (key **A**) picks the page and its buttons from what you are doing: see
@@ -101,6 +101,26 @@ really changed, also when you change it in the ship. AUTO never opens this page.
 The game offers apps no action for auto slowdown, boost disables G-safe, spacebrake enables boost,
 MFD casts and advanced HUD labels, so those are not on the page.
 
+## Keep the game in focus (KDE Plasma)
+
+A tap on any window gives that window the keyboard, so after a tap on the MFD the game stops hearing
+your keys until you click it again. On KDE Plasma, the SYS page has a switch against that, under
+TOUCH: **KEEP THE GAME IN FOCUS**. It is off until you press it, and is also on the screen the MFD
+shows while there is no link.
+
+- **On**, it adds one window rule, *SC Watch MFD: keep the game in focus*, to KDE's own list
+  (`~/.config/kwinrulesrc`) and asks KDE to read the list again. Taps then press the MFD's buttons
+  and the game keeps the keyboard. Your other rules stay as they are.
+- **Off**, it takes the rule out again. Do that before you delete the MFD, or delete the rule in
+  System Settings > Window Management > Window Rules.
+- While it is on, the MFD's own keys (**1**–**7**, **A** and so on) do nothing, as the game gets them.
+  The passphrase box still takes your typing.
+- Use Plasma's **Wayland** session. In an X11 session, or with the MFD made to run through X11, a tap
+  reaches the game as a mouse click whenever the game holds the mouse, and no window rule changes that.
+
+It was tested on Plasma 5.27 and 6.6 with a stand-in for the game. There is no such switch for other
+desktops or Windows yet: click the game after you tap the MFD.
+
 ## What it does not do
 
 - It **does nothing in the game by itself**. It sends the game something only when you press a
@@ -115,14 +135,16 @@ MFD casts and advanced HUD labels, so those are not on the page.
 ## How it uses your data
 
 - It reads frames from the game on your own computer, and sends the game the actions you
-  press. It makes no other connections: no updates, analytics or crash reports.
+  press. It makes no other connections: no updates, analytics or crash reports. When you press
+  KEEP THE GAME IN FOCUS, it also asks KDE, on your computer, to read its window rules again.
 - It reads one value from your game profile, the telemetry passphrase, from
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. It looks for that
-  folder where you say (`--game`) and in the usual install places. It reads no other files, and
-  it never opens or looks at the game's running program.
+  folder where you say (`--game`) and in the usual install places. Apart from KDE's window rules
+  (below) it reads no other files, and it never opens or looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
-- It writes no files and saves no history, except the action list when you ask for it with
-  `--list-actions`. The PERFORMANCE tab's graphs hold the last two minutes of figures in
+- It saves no history and writes only two things, when you ask for them: the action list with
+  `--list-actions`, and one rule in KDE's window rules with KEEP THE GAME IN FOCUS. On KDE it also
+  reads those rules, to show whether the switch is on. The PERFORMANCE tab's graphs hold the last two minutes of figures in
   memory only; they are gone when the MFD closes.
 - It prints a line when it starts, when the link changes (waiting, connected, refused, lost) and
   for each press, with where the passphrase came from but never the passphrase. In

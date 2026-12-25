@@ -15,6 +15,7 @@ use sc_telemetry_proto::v1::TelemetryStreamResponse;
 use crate::config;
 use crate::control::{Desk, Game};
 use crate::deck::{self, Keys, Watch};
+use crate::focus::Focus;
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
 use crate::report::{self, Report, Seen};
@@ -54,6 +55,8 @@ pub struct App {
     keys: Keys,
     desk: Desk,
     tab: config::Tab,
+    /// Keeps the game in focus, where the desktop lets the MFD.
+    focus: Option<Focus>,
 }
 
 impl App {
@@ -93,6 +96,7 @@ impl App {
             keys: Keys::default(),
             desk: Desk::default(),
             tab: config::Tab::default(),
+            focus: Focus::find(),
         }
     }
 
@@ -303,6 +307,12 @@ impl App {
                 }
                 ui.add_space(4.0);
                 pages::draw(ui, self.page, &view);
+                if self.page == Page::System
+                    && let Some(focus) = &mut self.focus
+                {
+                    ui.add_space(8.0);
+                    focus.switch(ui);
+                }
             }
             page => {
                 // What doesn't fit over the buttons in a small window scrolls.
@@ -360,13 +370,21 @@ impl App {
             for line in lines.iter().filter(|l| !l.is_empty()) {
                 ui.label(RichText::new(line).color(BRIGHT));
             }
-            let ask = *status == ConnectionStatus::Unauthenticated
-                || (self.link.source.is_none() && self.link.problem.is_some());
-            if ask && self.link.source != Some(Source::Demo) {
+            if self.asks(status) {
                 ui.add_space(16.0);
                 self.passphrase_prompt(ui);
             }
         });
+        if let Some(focus) = &mut self.focus {
+            ui.add_space(24.0);
+            focus.switch(ui);
+        }
+    }
+
+    /// Whether the player has to give the passphrase.
+    fn asks(&self, status: &ConnectionStatus) -> bool {
+        let none = self.link.source.is_none() && self.link.problem.is_some();
+        (none || *status == ConnectionStatus::Unauthenticated) && self.link.source != Some(Source::Demo)
     }
 
     fn passphrase_prompt(&mut self, ui: &mut Ui) {
@@ -451,6 +469,10 @@ impl eframe::App for App {
             if self.auto {
                 self.page = situation.page();
             }
+        }
+        let typing = frame.is_none() && self.asks(&status);
+        if let Some(focus) = &mut self.focus {
+            focus.typing(ui.ctx(), typing);
         }
         self.keyboard(ui);
         self.scale.update(ui.ctx());

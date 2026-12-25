@@ -1,6 +1,6 @@
 [package]
 name = "sc-watch-mfd"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT AND LicenseRef-StarCitizen-Developer-Terms"
@@ -25,6 +25,10 @@ sc-telemetry-client = { git = "https://github.com/cig-oss/starcitizen-sdk", tag 
 sc-telemetry-proto = { git = "https://github.com/cig-oss/starcitizen-sdk", tag = "sc-5.0.4" }
 sc-field-catalog = { git = "https://github.com/cig-oss/starcitizen-sdk", tag = "sc-5.0.4" }
 sc-telemetry-mock = { git = "https://github.com/cig-oss/starcitizen-sdk", tag = "sc-5.0.4", optional = true }
+
+# Asks KDE's window manager to read its window rules. The window toolkit already brings it.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
 tempfile = "3"
