@@ -1,17 +1,20 @@
-//! The window: soft keys along the top, the page in the middle, the page's title bar and the
-//! link status along the bottom.
+//! The window: soft keys along the top, the page in the middle with its buttons under it, the
+//! page's title bar and the link status along the bottom.
 
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, Frame, Key, Layout, Margin, RichText, Stroke, Ui,
+    self, Align, Align2, Color32, CornerRadius, Frame, Key, Layout, Margin, RichText, ScrollArea, Stroke, Ui,
+    UiBuilder,
 };
 
 use crate::perf::History;
 use sc_telemetry_client::stream::ConnectionStatus;
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
-use crate::config::{self, Panel};
+use crate::config;
+use crate::control::{Desk, Game};
+use crate::deck::{self, Keys, Watch};
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
 use crate::report::{self, Report, Seen};
@@ -19,7 +22,8 @@ use crate::scale::Scale;
 use crate::theme::{
     self, AMBER, BG, BRIGHT, CYAN, DIM, LINE, MUTED, PANEL, RED, ROUND, ROW, TEAL, mono, sans,
 };
-use crate::widgets::title_bar;
+use crate::touch;
+use crate::widgets::{tabs, title_bar};
 
 /// With no new frame for this long while connected, the values on screen are old.
 const STALE_AFTER: Duration = Duration::from_millis(1500);
@@ -45,16 +49,21 @@ pub struct App {
     rate: f64,
     perf: History,
     scale: Scale,
-    config: Panel,
+    /// What the player is doing, which picks the buttons, and the page in AUTO.
+    watch: Watch,
+    keys: Keys,
+    desk: Desk,
+    tab: config::Tab,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings) -> Self {
         theme::install(&cc.egui_ctx);
+        touch::install(&cc.egui_ctx);
         // `Scale` takes the zoom keys instead, so they add to the size that fits the window.
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         report::say(&format!(
-            "SC Watch MFD {} started. Unofficial; it changes only what you press on the CFG page.",
+            "SC Watch MFD {} started. Unofficial; it sends the game only what you press.",
             env!("CARGO_PKG_VERSION")
         ));
         let mut link = Link::new(settings.addr, settings.game_folders);
@@ -80,7 +89,10 @@ impl App {
             rate: 0.0,
             perf: History::default(),
             scale: Scale::default(),
-            config: Panel::default(),
+            watch: Watch::default(),
+            keys: Keys::default(),
+            desk: Desk::default(),
+            tab: config::Tab::default(),
         }
     }
 
@@ -131,7 +143,7 @@ impl App {
             && self.last_new_frame.elapsed() > STALE_AFTER
     }
 
-    fn keys(&mut self, ui: &Ui) {
+    fn keyboard(&mut self, ui: &Ui) {
         // Typing a passphrase is not picking pages.
         if ui.ctx().text_edit_focused() {
             return;
@@ -145,7 +157,6 @@ impl App {
                 Key::Num5,
                 Key::Num6,
                 Key::Num7,
-                Key::Num8,
             ];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
@@ -168,7 +179,8 @@ impl App {
     fn soft_keys(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             for page in Page::ALL {
-                if soft_key(ui, page.key(), self.page == page, !self.auto && self.page == page).clicked() {
+                let chosen = self.page.key() == page.key();
+                if soft_key(ui, page.key(), chosen, !self.auto && chosen).clicked() {
                     self.page = page;
                     self.auto = false;
                 }
@@ -246,6 +258,65 @@ impl App {
             lines.push(("PROFILE", file.display().to_string()));
         }
         lines
+    }
+
+    /// The page, with its buttons under it.
+    fn page(&mut self, ui: &mut Ui, frame: &TelemetryStreamResponse, status: &ConnectionStatus, stale: bool) {
+        let now = Instant::now();
+        let deck = self.watch.now().and_then(|doing| deck::of(self.page, doing));
+        if deck.is_some() || self.page == Page::Config {
+            self.link.look_for_actions();
+        }
+        let actions = self.link.actions();
+        let game = Game {
+            frame,
+            actions: actions.as_deref().unwrap_or_default(),
+            stale,
+        };
+        let room = ui.available_rect_before_wrap();
+        let mut top = room;
+        let mut press = None;
+        if let Some(deck) = deck {
+            let foot = room.with_min_y(room.bottom() - Keys::height(deck, room.height()));
+            top = room.with_max_y(foot.top() - 8.0);
+            let (keys, desk) = (&mut self.keys, &mut self.desk);
+            ui.scope_builder(UiBuilder::new().max_rect(foot), |ui| {
+                press = keys.page(ui, deck, room.height(), &game, desk, now);
+            });
+        }
+        let contract = self.link.contract();
+        let link = self.link_lines(status);
+        let view = View {
+            frame,
+            contract: contract.as_ref(),
+            link: &link,
+            perf: &self.perf,
+        };
+        ui.scope_builder(UiBuilder::new().max_rect(top), |ui| match self.page {
+            Page::Config => press = config::page(ui, &mut self.tab, &game, &self.desk, now),
+            Page::System | Page::Performance => {
+                let pages = [Page::System, Page::Performance];
+                let chosen = usize::from(self.page == Page::Performance);
+                if let Some(i) = tabs(ui, &["STATUS", "PERFORMANCE"], chosen) {
+                    self.page = pages[i];
+                    self.auto = false;
+                }
+                ui.add_space(4.0);
+                pages::draw(ui, self.page, &view);
+            }
+            page => {
+                // What doesn't fit over the buttons in a small window scrolls.
+                ScrollArea::vertical()
+                    .id_salt(page.key())
+                    .auto_shrink(false)
+                    .show(ui, |ui| pages::draw(ui, page, &view));
+            }
+        });
+        // The only place that sends anything to the game: a press by the player.
+        if let Some(press) = press {
+            let answer = self.link.trigger(press.action());
+            self.desk.sent(press, answer, now);
+        }
     }
 
     /// The screen when there are no frames: why, and what the player can do.
@@ -353,7 +424,7 @@ fn soft_key(ui: &mut Ui, text: &str, selected: bool, pinned: bool) -> egui::Resp
         .fill(fill)
         .stroke(stroke)
         .corner_radius(ROUND)
-        .min_size(egui::vec2(64.0, 30.0));
+        .min_size(egui::vec2(72.0, 36.0));
     ui.add(button)
 }
 
@@ -367,16 +438,21 @@ impl eframe::App for App {
         if let Some(frame) = &frame {
             self.perf.record(frame, Instant::now());
         }
-        for line in self.config.follow(frame.as_ref(), Instant::now()) {
+        for line in self.desk.follow(frame.as_ref(), Instant::now()) {
             report::say(&line);
         }
         let stale = self.stale(&status);
-        if self.auto
-            && let Some(frame) = &frame
-        {
-            self.page = pages::auto_page(frame);
+        if let Some(frame) = &frame {
+            // A finger that has just lifted counts as down: its press belongs to what was shown.
+            let touching = ui
+                .ctx()
+                .input(|i| i.pointer.any_down() || i.pointer.any_released());
+            let situation = self.watch.follow(frame, Instant::now(), touching);
+            if self.auto {
+                self.page = situation.page();
+            }
         }
-        self.keys(ui);
+        self.keyboard(ui);
         self.scale.update(ui.ctx());
 
         let keys = Frame::new().fill(BG).inner_margin(Margin {
@@ -413,30 +489,7 @@ impl eframe::App for App {
             .frame(body)
             .show(ui, |ui| match &frame {
                 Some(frame) => {
-                    let contract = self.link.contract();
-                    let link = self.link_lines(&status);
-                    let view = View {
-                        frame,
-                        contract: contract.as_ref(),
-                        link: &link,
-                        perf: &self.perf,
-                    };
-                    if self.page == Page::Config {
-                        self.link.look_for_actions();
-                        let actions = self.link.actions();
-                        let game = config::Game {
-                            frame,
-                            actions: actions.as_deref().unwrap_or_default(),
-                            stale,
-                        };
-                        // The only place that sends anything to the game: a press on a row.
-                        if let Some(press) = self.config.page(ui, &game, Instant::now()) {
-                            let answer = self.link.trigger(press.action());
-                            self.config.sent(press, answer, Instant::now());
-                        }
-                    } else {
-                        pages::draw(ui, self.page, &view);
-                    }
+                    self.page(ui, frame, &status, stale);
                     if stale {
                         let rect = ui.max_rect();
                         ui.painter().text(

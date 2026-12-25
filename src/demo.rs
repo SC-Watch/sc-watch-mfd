@@ -548,11 +548,40 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("v_lights_off", "lights_controller", false),
     ("v_lights_on", "lights_controller", false),
     ("mobiglas", "player", false),
+    ("toggleEquipHelmet", "player", false),
+    ("toggle_flashlight", "player", false),
+    ("v_starmap", "player", false),
+    ("visor_wipe", "player", false),
+    ("pc_pit_inventory", "player_choice", false),
     ("emote_wave", "player_emotes", false),
+    ("v_close_all_doors", "seat_general", false),
+    ("v_emergency_exit", "seat_general", false),
+    ("v_enter_remote_turret_1", "seat_general", false),
+    ("v_enter_remote_turret_2", "seat_general", false),
+    ("v_enter_remote_turret_3", "seat_general", false),
     ("v_light_amplification_off", "seat_general", false),
     ("v_light_amplification_on", "seat_general", false),
+    ("v_lock_all_doors", "seat_general", false),
+    ("v_open_all_doors", "seat_general", false),
+    ("v_set_flight_mode", "seat_general", false),
+    ("v_set_guns_mode", "seat_general", false),
+    ("v_set_mining_mode", "seat_general", false),
+    ("v_set_quantum_mode", "seat_general", false),
+    ("v_set_salvage_mode", "seat_general", false),
+    ("v_set_scan_mode", "seat_general", false),
     ("v_toggle_all_doors", "seat_general", false),
-    ("v_toggle_landing_system", "spaceship_movement", false),
+    ("v_unlock_all_doors", "seat_general", false),
+    ("v_toggle_docking_request", "spaceship_docking", false),
+    ("v_flightready", "spaceship_general", false),
+    ("v_jettison_volatile_cargo", "spaceship_mining", false),
+    ("v_mining_use_consumable1", "spaceship_mining", false),
+    ("v_mining_use_consumable2", "spaceship_mining", false),
+    ("v_mining_use_consumable3", "spaceship_mining", false),
+    ("v_mining_use_permanent_modifier", "spaceship_mining", false),
+    ("v_toggle_mining_laser_type", "spaceship_mining", false),
+    ("v_atc_loading_area_request", "spaceship_movement", false),
+    ("v_atc_request", "spaceship_movement", false),
+    ("v_deploy_landing_system", "spaceship_movement", false),
     ("v_flight_advanced_hud_off", "spaceship_movement", false),
     ("v_flight_advanced_hud_on", "spaceship_movement", false),
     ("v_ifcs_gravity_compensation_off", "spaceship_movement", false),
@@ -563,15 +592,43 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("v_ifcs_proximity_assist_on", "spaceship_movement", false),
     ("v_ifcs_speed_limiter_off", "spaceship_movement", false),
     ("v_ifcs_speed_limiter_on", "spaceship_movement", false),
+    ("v_ifcs_speed_limiter_up", "spaceship_movement", true),
     ("v_ifcs_throttle_swap_mode", "spaceship_movement", false),
     ("v_ifcs_toggle_esp", "spaceship_movement", false),
     ("v_ifcs_vector_decoupling_off", "spaceship_movement", false),
     ("v_ifcs_vector_decoupling_on", "spaceship_movement", false),
-    ("v_ifcs_speed_limiter_up", "spaceship_movement", true),
     ("v_master_mode_set_nav", "spaceship_movement", false),
+    ("v_master_mode_set_scm", "spaceship_movement", false),
+    ("v_retract_landing_system", "spaceship_movement", false),
+    ("v_toggle_landing_system", "spaceship_movement", false),
+    ("v_transform_deploy", "spaceship_movement", false),
+    ("v_transform_retract", "spaceship_movement", false),
+    ("v_vtol_off", "spaceship_movement", false),
+    ("v_vtol_on", "spaceship_movement", false),
+    ("v_power_set_off", "spaceship_power", false),
+    ("v_power_set_on", "spaceship_power", false),
+    ("v_power_set_shields_off", "spaceship_power", false),
+    ("v_power_set_shields_on", "spaceship_power", false),
+    ("v_power_set_thrusters_off", "spaceship_power", false),
+    ("v_power_set_thrusters_on", "spaceship_power", false),
+    ("v_power_set_weapons_off", "spaceship_power", false),
+    ("v_power_set_weapons_on", "spaceship_power", false),
     ("v_power_toggle", "spaceship_power", false),
     ("v_toggle_qdrive_engagement", "spaceship_quantum", false),
     ("v_invoke_ping", "spaceship_radar", true),
+    ("v_salvage_cycle_modifiers_focused", "spaceship_salvage", false),
+    ("v_salvage_decrease_beam_spacing", "spaceship_salvage", false),
+    ("v_salvage_focus_all_heads", "spaceship_salvage", false),
+    ("v_salvage_focus_disintegrate", "spaceship_salvage", false),
+    ("v_salvage_focus_fracture", "spaceship_salvage", false),
+    ("v_salvage_focus_left", "spaceship_salvage", false),
+    ("v_salvage_focus_right", "spaceship_salvage", false),
+    ("v_salvage_increase_beam_spacing", "spaceship_salvage", false),
+    ("v_salvage_toggle_beam_spacing_axis", "spaceship_salvage", false),
+    ("v_salvage_toggle_gimbal_mode", "spaceship_salvage", false),
+    ("v_dec_scan_focus_level", "spaceship_scanning", false),
+    ("v_inc_scan_focus_level", "spaceship_scanning", false),
+    ("v_scanning_trigger_scan", "spaceship_scanning", true),
     ("v_weapon_gimbals_state_set_locked", "spaceship_weapons", false),
     ("v_weapon_gimbals_state_set_unlocked", "spaceship_weapons", false),
     (
@@ -596,9 +653,39 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("v_weapon_ui_scale_on", "spaceship_weapons", false),
 ];
 
-/// What an action of the CFG page does to a frame. The demo's frames are made beforehand, so the
+/// Whether the flight itself moves what an action does. Such a press lasts only a while in the
+/// demo, or its flight would never land, fight or jump again.
+pub fn flight_moves(action: &str) -> bool {
+    const PARTS: [&str; 7] = [
+        "_set_",
+        "landing_system",
+        "vtol",
+        "doors",
+        "transform",
+        "lights",
+        "ifcs_core",
+    ];
+    !action.contains("weapon_") && PARTS.iter().any(|part| action.contains(part))
+}
+
+/// What an action does to a frame. The demo's frames are made beforehand, so the buttons and
 /// switches need this to move.
 pub fn press(frame: &mut TelemetryStreamResponse, action: &str) {
+    let operator = match action {
+        "v_set_flight_mode" => Some(ActorOperatorMode::Flight),
+        "v_set_guns_mode" => Some(ActorOperatorMode::Combat),
+        "v_set_scan_mode" => Some(ActorOperatorMode::Scanning),
+        "v_set_mining_mode" => Some(ActorOperatorMode::Mining),
+        "v_set_salvage_mode" => Some(ActorOperatorMode::Salvage),
+        "v_set_quantum_mode" => Some(ActorOperatorMode::QuantumNavigation),
+        _ => None,
+    };
+    if let Some(mode) = operator
+        && let Some(actor) = frame.actor.as_mut().and_then(|a| a.state.as_mut())
+        && actor.operator_mode.is_some()
+    {
+        actor.operator_mode = Some(mode as i32);
+    }
     let vehicle = frame.vehicle.as_mut().and_then(|v| v.state.as_mut());
     let scm = |v: &VehicleState| {
         v.master_mode
@@ -611,6 +698,50 @@ pub fn press(frame: &mut TelemetryStreamResponse, action: &str) {
             "v_lights_on" => vehicle.lights_enabled = true,
             "v_lights_off" => vehicle.lights_enabled = false,
             _ => {}
+        }
+        if let Some(doors) = &mut vehicle.doors {
+            match action {
+                "v_open_all_doors" => doors.open_state = DoorOpenState::Opened as i32,
+                "v_close_all_doors" => doors.open_state = DoorOpenState::Closed as i32,
+                "v_lock_all_doors" => doors.lock_state = DoorLockState::Locked as i32,
+                "v_unlock_all_doors" => doors.lock_state = DoorLockState::Unlocked as i32,
+                _ => {}
+            }
+        }
+        if let Some(power) = &mut vehicle.power {
+            match action {
+                "v_power_set_on" => power.powerplants = true,
+                "v_power_set_off" => power.powerplants = false,
+                "v_power_set_thrusters_on" => power.engines = true,
+                "v_power_set_thrusters_off" => power.engines = false,
+                "v_power_set_weapons_on" => power.weapons = true,
+                "v_power_set_weapons_off" => power.weapons = false,
+                "v_power_set_shields_on" => power.shield_generators = true,
+                "v_power_set_shields_off" => power.shield_generators = false,
+                _ => {}
+            }
+        }
+        if let Some(mode) = &mut vehicle.master_mode {
+            match action {
+                "v_master_mode_set_scm" => mode.mode = VehicleMasterMode::Scm as i32,
+                "v_master_mode_set_nav" => mode.mode = VehicleMasterMode::Navigation as i32,
+                _ => {}
+            }
+        }
+        if let Some(state) = vehicle.flight.as_mut().and_then(|f| f.state.as_mut()) {
+            use VehicleComponentDeploymentState::{Deployed, Retracted};
+            let set = |part: &mut Option<i32>, to: VehicleComponentDeploymentState| {
+                if part.is_some() {
+                    *part = Some(to as i32);
+                }
+            };
+            match action {
+                "v_deploy_landing_system" => set(&mut state.gear, Deployed),
+                "v_retract_landing_system" => set(&mut state.gear, Retracted),
+                "v_vtol_on" => set(&mut state.vtol, Deployed),
+                "v_vtol_off" => set(&mut state.vtol, Retracted),
+                _ => {}
+            }
         }
         if let Some(s) = vehicle.flight.as_mut().and_then(|f| f.settings.as_mut()) {
             let set = |setting: &mut Option<Availability>, to: fn(bool) -> bool| {

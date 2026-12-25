@@ -5,8 +5,9 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Label, Painter, Pos2, Rect, RichText, Role,
-    Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob, text::TextFormat, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Galley, Id, Label, Painter, Pos2, Rect, Response,
+    RichText, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, text::LayoutJob,
+    text::TextFormat, vec2,
 };
 use sc_field_catalog::NO_DATA;
 use sc_telemetry_proto::v1::vehicle_annunciator::AnnunciatorState;
@@ -59,6 +60,11 @@ pub fn spaced(painter: &Painter, text: &str, font: FontId, colour: Color32, spac
 
 /// A heading for a group of instruments: a tab with a cut corner, and a rule to the right.
 pub fn section(ui: &mut Ui, title: &str) {
+    section_with_note(ui, title, None);
+}
+
+/// A [`section`] heading with a line of small text at its right.
+pub fn section_with_note(ui: &mut Ui, title: &str, note: Option<(&str, Color32)>) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 19.0), Sense::hover());
     let painter = ui.painter_at(rect);
@@ -89,6 +95,15 @@ pub fn section(ui: &mut Ui, title: &str) {
         ],
         Stroke::new(1.0, LINE),
     );
+    if let Some((note, colour)) = note {
+        painter.text(
+            pos2(rect.right(), rect.center().y - 1.0),
+            Align2::RIGHT_CENTER,
+            note,
+            sans(theme::SMALL),
+            colour,
+        );
+    }
 }
 
 /// A label over a value. The value takes the colour of its level.
@@ -193,11 +208,16 @@ pub fn switch(ui: &mut Ui, width: f32, label: &str, state: Option<Switch>) {
             Stroke::new(1.0, FAINT),
         );
     }
-    painter.text(
-        pos2(inner.left() + 8.0, inner.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        sans(theme::SMALL + 1.0),
+    // In a narrow window the label shrinks rather than run under the switch.
+    let (size, room) = (theme::SMALL + 1.0, pill.left() - inner.left() - 12.0);
+    let mut name = painter.layout_no_wrap(label.to_owned(), sans(size), text);
+    if name.size().x > room {
+        let smaller = sans((size * room / name.size().x).max(8.0));
+        name = painter.layout_no_wrap(label.to_owned(), smaller, text);
+    }
+    painter.galley(
+        pos2(inner.left() + 8.0, inner.center().y - name.size().y / 2.0),
+        name,
         text,
     );
 }
@@ -219,13 +239,13 @@ fn slide(painter: &Painter, pill: Rect, track: Color32, edge: Color32, knob: Opt
     }
 }
 
-/// How a row of the CFG page stands.
+/// How something the player can press stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// On or off, and the player can change it.
-    Ready(bool),
+    /// They can press it now. On or off, if it has such a state.
+    Ready(Option<bool>),
     /// Pressed: this is asked of the game, and the telemetry doesn't show it yet.
-    Waiting(bool),
+    Waiting(Option<bool>),
     /// It can't be changed now, and why. Its state, if known.
     Locked(Option<bool>, &'static str),
 }
@@ -237,8 +257,7 @@ pub fn setting_row(ui: &mut Ui, width: f32, height: f32, label: &str, row: Row) 
     let sense = if ready { Sense::click() } else { Sense::hover() };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
     let shown_on = match row {
-        Row::Ready(on) | Row::Waiting(on) => Some(on),
-        Row::Locked(on, _) => on,
+        Row::Ready(on) | Row::Waiting(on) | Row::Locked(on, _) => on,
     };
     response.widget_info(|| WidgetInfo::selected(Role::Switch, ready, shown_on == Some(true), label));
     let painter = ui.painter_at(rect);
@@ -269,9 +288,9 @@ pub fn setting_row(ui: &mut Ui, width: f32, height: f32, label: &str, row: Row) 
 
     let pill = Rect::from_min_size(pos2(rect.right() - 14.0 - 54.0, y - 13.0), vec2(54.0, 26.0));
     let (track, edge, knob) = match row {
-        Row::Ready(true) => (ON_TRACK, ON, Some((ON, true))),
-        Row::Ready(false) => (PANEL, OFF, Some((GREY, false))),
-        Row::Waiting(on) => (PANEL, AMBER, Some((AMBER, on))),
+        Row::Ready(Some(true)) => (ON_TRACK, ON, Some((ON, true))),
+        Row::Ready(on) => (PANEL, OFF, on.map(|on| (GREY, on))),
+        Row::Waiting(on) => (PANEL, AMBER, on.map(|on| (AMBER, on))),
         Row::Locked(on, _) => (PANEL, FAINT, on.map(|on| (FAINT, on))),
     };
     slide(&painter, pill, track, edge, knob);
@@ -292,8 +311,102 @@ pub fn setting_row(ui: &mut Ui, width: f32, height: f32, label: &str, row: Row) 
     ready && response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
+/// A button under a page, as [`deck_key`] draws it.
+pub struct DeckKey<'a> {
+    pub label: &'a str,
+    /// Its state, under the label.
+    pub word: &'a str,
+    pub colour: Color32,
+    /// It has a lamp along its foot, in the colour of the state.
+    pub lamp: bool,
+    /// Drawn as one the player can use.
+    pub usable: bool,
+    /// It takes a press begun now.
+    pub ready: bool,
+    /// It takes holding down, not a tap.
+    pub takes_holding: bool,
+    /// How much of the holding is done, from 0 to 1.
+    pub held: f32,
+}
+
+/// A large button for a finger: its label, its state under that, and a lamp along its foot.
+pub fn deck_key(ui: &Ui, rect: Rect, id: Id, key: &DeckKey<'_>) -> Response {
+    let sense = if key.ready { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect, id, sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, key.usable, key.label));
+    let painter = ui.painter_at(rect);
+    let down = key.usable && response.is_pointer_button_down_on();
+    let (fill, edge) = if down && !key.takes_holding {
+        (TEAL, BRIGHT)
+    } else if key.usable && response.hovered() {
+        (STRIP, CYAN)
+    } else if key.usable {
+        (ROW, OFF)
+    } else {
+        (ROW, LINE)
+    };
+    painter.rect_filled(rect, ROUND, fill);
+    if key.held > 0.0 {
+        let done = Rect::from_min_size(rect.min, vec2(rect.width() * key.held, rect.height()));
+        painter.rect_filled(done, ROUND, TEAL);
+    }
+    painter.rect_stroke(rect, ROUND, Stroke::new(1.2, edge), StrokeKind::Inside);
+
+    let text = if key.usable { BRIGHT } else { DIM };
+    let mut size = theme::BODY;
+    let mut label = spaced(&painter, key.label, sans(size), text, 0.6);
+    let room = rect.width() - 10.0;
+    if label.size().x > room {
+        size = (size * room / label.size().x).max(8.0);
+        label = spaced(&painter, key.label, sans(size), text, 0.4);
+    }
+    let middle = rect.center();
+    let mut word = LayoutJob::default();
+    let mut say = |text: &str, colour| {
+        let format = TextFormat::simple(sans(theme::SMALL - 1.0), colour);
+        word.append(text, 0.0, format);
+    };
+    say(key.word, key.colour);
+    if key.takes_holding {
+        say(if key.word.is_empty() { "HOLD" } else { "  ·  HOLD" }, AMBER);
+    }
+    let lift = if word.is_empty() { 0.0 } else { 7.0 };
+    painter.galley(pos2(middle.x, middle.y - lift) - label.size() / 2.0, label, text);
+    if !word.is_empty() {
+        let word = painter.layout_job(word);
+        let at = pos2(middle.x, middle.y + 9.0) - word.size() / 2.0;
+        painter.galley(at, word, key.colour);
+    }
+    if key.lamp {
+        let lamp = Rect::from_min_max(
+            pos2(rect.left() + 8.0, rect.bottom() - 5.0),
+            pos2(rect.right() - 8.0, rect.bottom() - 2.5),
+        );
+        let colour = if key.colour == GREY { FAINT } else { key.colour };
+        painter.rect_filled(lamp, CornerRadius::same(1), colour);
+    }
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
+/// Large tab keys across the head of a page. Returns the one pressed.
+pub fn tabs(ui: &mut Ui, labels: &[&str], chosen: usize) -> Option<usize> {
+    let gap = ui.spacing().item_spacing.x;
+    #[allow(clippy::cast_precision_loss)]
+    let count = labels.len() as f32;
+    let width = (ui.available_width() - gap * (count - 1.0)) / count;
+    let mut pressed = None;
+    ui.horizontal(|ui| {
+        for (i, label) in labels.iter().enumerate() {
+            if tab_key(ui, width, 44.0, label, i == chosen) {
+                pressed = Some(i);
+            }
+        }
+    });
+    pressed
+}
+
 /// A key for a tab across the head of a page, filled when chosen. Returns whether it was pressed.
-pub fn tab_key(ui: &mut Ui, width: f32, height: f32, label: &str, chosen: bool) -> bool {
+fn tab_key(ui: &mut Ui, width: f32, height: f32, label: &str, chosen: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Tab, true, chosen, label));
     let (fill, colour) = if chosen {

@@ -1,4 +1,4 @@
-//! The PERF page: the game's own performance and connection figures, which it sends once a
+//! The PERFORMANCE tab of SYS: the game's own performance and connection figures, which it sends once a
 //! second while Game Telemetry Debug Info is on, with two minutes of history.
 
 use std::collections::VecDeque;

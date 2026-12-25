@@ -73,6 +73,9 @@ fn answer(result: Result<TriggerGameActionStatus, ClientError>) -> Answer {
 /// How often to look in the profile again while there is no passphrase, or after the game
 /// refused the one we had (the player may have made a new one).
 const LOOKUP_EVERY: Duration = Duration::from_secs(3);
+/// How long the demo keeps a press that its own flight would undo.
+#[cfg(feature = "demo")]
+const DEMO_LASTS: Duration = Duration::from_secs(15);
 
 pub struct Link {
     runtime: tokio::runtime::Runtime,
@@ -94,7 +97,7 @@ pub struct Link {
     /// The actions the demo game took. Its frames are made beforehand, so [`Link::frame`] shows
     /// what the actions did to them.
     #[cfg(feature = "demo")]
-    demo_took: Arc<Mutex<Vec<&'static str>>>,
+    demo_took: Arc<Mutex<Vec<(Instant, &'static str)>>>,
 }
 
 impl Link {
@@ -262,7 +265,9 @@ impl Link {
             let answer = answer(trigger_game_action(&game, action, None).await);
             #[cfg(feature = "demo")]
             if let (Ok(()), Some(took)) = (&answer, demo) {
-                took.lock().expect("no panic while held").push(action);
+                took.lock()
+                    .expect("no panic while held")
+                    .push((Instant::now(), action));
             }
             let _ = tell.send(answer);
         });
@@ -273,8 +278,12 @@ impl Link {
         #[allow(unused_mut)]
         let mut frame = self.receivers.as_ref()?.frames.borrow().clone()?;
         #[cfg(feature = "demo")]
-        for action in self.demo_took.lock().expect("no panic while held").iter() {
-            crate::demo::press(&mut frame, action);
+        {
+            let mut took = self.demo_took.lock().expect("no panic while held");
+            took.retain(|(at, action)| at.elapsed() < DEMO_LASTS || !crate::demo::flight_moves(action));
+            for (_, action) in took.iter() {
+                crate::demo::press(&mut frame, action);
+            }
         }
         Some(frame)
     }

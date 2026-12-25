@@ -2,37 +2,36 @@
 
 A multi-function display (MFD) for Star Citizen. It reads the game's local telemetry and shows
 flight, ship, weapons, navigation, pilot, game and performance data on a second screen or a small
-monitor in a cockpit build, and has switches for the ship's flight, gunnery and HUD settings. Its
-look follows the blue screens in the game's own cockpits.
+monitor in a cockpit build. Under the instruments are buttons for the ship's controls, and they
+change with what you are doing. Its look follows the blue screens in the game's own cockpits.
 
 **This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space
 Industries or Cloud Imperium Games.**
 
 > **Status: early prototype.** It has connected to the live game and listed its actions; the
-> pages have mostly been tested against the mock game server in CIG's SDK, and the switches on the
-> CFG page only against it.
+> pages have mostly been tested against the mock game server in CIG's SDK, and most of the buttons
+> only against it.
 
 ## What it does
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Eight pages, picked by the soft keys along the top, keys **1**–**8**, or the **<** and **>** keys
+- Seven pages, picked by the soft keys along the top, keys **1**–**7**, or the **<** and **>** keys
   in the title bar along the foot (or the arrow keys):
 
-  | Key | Page | Shows |
-  |---|---|---|
-  | FLT | Flight | Speed, altitude, radar altitude, vertical speed, heading tape, G, fuel and boost, master mode, gear, IFCS settings |
-  | SHIP | Ship | Shield faces, hull, power to each system, doors, lights, gear, the ten warning lights |
-  | WPN | Weapons | Master mode, weapons and their state, preset, decoys and noise, weapon settings, warnings |
-  | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract |
-  | PLT | Pilot | Health, oxygen, hunger, thirst, body temperature, heart rate, environment, crime stat, balance |
-  | SYS | System | Game state, shard, connection, and a summary of the performance figures |
-  | PERF | Performance | With Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time |
-  | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change, as switches you can press: see below |
+  | Key | Page | Shows | Buttons |
+  |---|---|---|---|
+  | FLT | Flight | Speed, altitude, radar altitude, vertical speed, heading tape, G, fuel and boost, master mode | For what you are doing: on the ground, landing, flying, mining, salvage or scanning |
+  | SHIP | Ship | Shield faces, hull, power to the smaller systems, the ten warning lights | Power, engines, weapons, shields, lights, doors, locks, gear, VTOL, transform |
+  | WPN | Weapons | Master mode, weapons and their state, preset, decoys and noise, warnings | Combat, or turret in a turret |
+  | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract | Quantum travel |
+  | PLT | Pilot | Health, oxygen, hunger, thirst, body temperature, heart rate, environment, crime stat, balance | On foot |
+  | SYS | System | Two tabs. STATUS: game state, shard, connection. PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
+  | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
 
-- **AUTO** (key **A**) picks the page from what you are doing: NAV in quantum travel, WPN in
-  combat, FLT in the pilot seat, SHIP in another seat, PLT on foot, SYS in the menus. It never
-  picks PERF or CFG.
+- **AUTO** (key **A**) picks the page and its buttons from what you are doing: see
+  [the next part](#buttons-that-follow-what-you-are-doing). Pick a page yourself and it stays, but
+  the buttons on FLT and WPN still follow.
 - Labels, units, number formats and warning limits come from CIG's field catalog, the same one
   CIG's StarDeck plugin uses.
 - Values turn amber or red when the catalog's limits say so (low fuel, low health, radiation).
@@ -45,6 +44,46 @@ Industries or Cloud Imperium Games.**
   sampled from screenshots; every shape is drawn by the program, and no game artwork, icons or
   fonts are used. See [docs/reference/ingame-screens.md](docs/reference/ingame-screens.md).
 
+## Buttons that follow what you are doing
+
+The game's telemetry says whether you are on foot, in a seat, landed, in guns mode, in quantum
+travel and so on. In AUTO the MFD shows the page and the ten or so buttons that go with it:
+
+| When | Page | Buttons |
+|---|---|---|
+| Landed, or driving | FLT | Flight ready, engines, doors, door locks, lights, call ATC, VTOL, landing gear, loading area, exit seat |
+| Taking off or landing: gear down and not fast, or low and slow | FLT | Speed limiter, proximity assist, coupled, docking, lights, call ATC, VTOL, landing gear, loading area, transform |
+| Flying, in SCM or NAV | FLT | SCM, NAV, coupled, cruise, lights, call ATC, quantum mode, landing gear, speed limiter, ping |
+| Guns or missile mode, off the ground with the gear up | WPN | SCM, NAV, coupled, G-safe, lights, guns, ESP, gimbal lock, stagger, ping |
+| In a turret | WPN | Gimbal lock, stagger, precision lines, light amplification, lights, turrets 1 to 3, ping, exit seat |
+| Quantum mode or quantum travel | NAV | SCM, NAV, quantum mode, jump, starmap |
+| Mining mode | FLT | Laser type, modules 1 to 3, lights, modifier, scan mode, flight mode, ping, jettison |
+| Salvage mode | FLT | All heads, left, right, fracture, disintegrate, beam spacing and its axis, modifiers, gimbal |
+| Scanning mode | FLT | Scan, focus down and up, ping, lights, flight, guns, mining, salvage and quantum modes |
+| Another seat | SHIP | Power, engines, weapons, shields, lights, doors, door locks, landing gear, VTOL, transform |
+| On foot | PLT | Flashlight, helmet, wipe visor, inventory, mobiGlas, starmap |
+| In the menus | SYS | None |
+
+- **A button shows the ship's state**, not what you pressed: UP, DOWN or MOVING for the gear, OPEN
+  or CLOSED for the doors, ON or OFF for the rest. It changes when the telemetry says the ship has.
+  Buttons with no state under the name are ones the game sends nothing about.
+- **They don't change under your finger.** A new situation must last a second first, nothing changes
+  while you touch the screen, and buttons that just appeared ignore a press for a moment. LIGHTS and
+  LANDING GEAR keep their places.
+- **HOLD** on a button means hold it for a second; it fills as you do. That is for what would hurt by
+  mistake: jettison always; in flight, opening the doors, leaving the seat, and turning off power,
+  engines, weapons or shields; in quantum travel, jump (which stops it) and SCM.
+- There is no eject or self-destruct button.
+
+AUTO only changes what is on the screen. It never presses anything.
+
+Each press sends the game one action, once: the same action as the key binding for it. If the game
+refuses it, the MFD says why and does not try again. A button you can't use now is greyed out and
+says why.
+
+The buttons need **Game Telemetry Actions** set to **Yes** in the game's options, off by default.
+Without it the MFD still shows everything, and the buttons only show the ship's state.
+
 ## The CFG page
 
 It has the FLIGHT, GUNNERY and HUD tabs of the game's CONFIGURATION screen, with the same names in
@@ -56,40 +95,37 @@ the same order. Press anywhere on a row to change that setting; the rows are siz
   symbology, staggered firing.
 - **HUD**: advanced HUD in SCM and in NAV, each only while the ship is in that master mode.
 
-Each press sends the game one action, once: the same action as the key binding for that setting. If
-the game refuses it, the page says why and does not try again. The switch shows what the game's
-telemetry says, so it moves when the ship's setting has really changed, and also when you change it
-in the ship. A row you can't use now is greyed out and says why.
+They work like the buttons: one press, one action, and the switch moves when the ship's setting has
+really changed, also when you change it in the ship. AUTO never opens this page.
 
-It needs **Game Telemetry Actions** set to **Yes** in the game's options, off by default; the other
-pages don't. The game offers apps no action for auto slowdown, boost disables G-safe, spacebrake
-enables boost, MFD casts and advanced HUD labels, so those are not on the page.
+The game offers apps no action for auto slowdown, boost disables G-safe, spacebrake enables boost,
+MFD casts and advanced HUD labels, so those are not on the page.
 
 ## What it does not do
 
-- It **does nothing in the game by itself**. The CFG page is the only part that sends anything to
-  the game, only when you press a row, one action for each press. Nothing it reads makes it send an
-  action; it has no macros, timers or saved set-ups, and it never sends a key press or a mouse
+- It **does nothing in the game by itself**. It sends the game something only when you press a
+  button or a switch, one action for each press. Nothing it reads makes it send an action, in AUTO
+  either; it has no macros, timers or saved set-ups, and it never sends a key press or a mouse
   click.
 - It shows only what the game's telemetry gives: no radar contacts, other players, targets,
-  cargo or mining data.
+  cargo or mining data. The mining and salvage buttons have no state for that reason.
 - It does not run on its own: Star Citizen must be running on the same computer with telemetry
   turned on.
 
 ## How it uses your data
 
-- It reads frames from the game on your own computer, and sends the game the actions you press on
-  the CFG page. It makes no other connections: no updates, analytics or crash reports.
+- It reads frames from the game on your own computer, and sends the game the actions you
+  press. It makes no other connections: no updates, analytics or crash reports.
 - It reads one value from your game profile, the telemetry passphrase, from
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. It looks for that
   folder where you say (`--game`) and in the usual install places. It reads no other files, and
   it never opens or looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
 - It writes no files and saves no history, except the action list when you ask for it with
-  `--list-actions`. The PERF page's graphs hold the last two minutes of performance figures in
+  `--list-actions`. The PERFORMANCE tab's graphs hold the last two minutes of figures in
   memory only; they are gone when the MFD closes.
 - It prints a line when it starts, when the link changes (waiting, connected, refused, lost) and
-  for each press on the CFG page, with where the passphrase came from but never the passphrase. In
+  for each press, with where the passphrase came from but never the passphrase. In
   a terminal that stays on the screen; started from SC All-In-One, it goes to `sc-aio-output.log`
   in its folder, which the module's page shows.
 
@@ -104,12 +140,12 @@ enables boost, MFD casts and advanced HUD labels, so those are not on the page.
 ## Set up the game
 
 1. In Star Citizen, open **Options > Comms, FOIP, VR & Head Tracking** and turn **Game Telemetry**
-   on. For the PERF page, also set **Game Telemetry Debug Info** to **Yes** (in `user.cfg`:
-  `server.game.telemetry.debug.displayinfo = 1`). The game then adds its performance figures to
-  the telemetry once a second; without it the PERF page says what to turn on. For the switches on
-  the CFG page, set **Game Telemetry Actions** to **Yes** (in `user.cfg`:
-  `server.game.telemetry.trigger.actions.enabled = 1`). That lets any app that has your telemetry
-  passphrase send the game the actions it offers, so leave it off if you don't use the page.
+   on. For the PERFORMANCE tab, also set **Game Telemetry Debug Info** to **Yes** (in `user.cfg`:
+   `server.game.telemetry.debug.displayinfo = 1`). The game then adds its performance figures to
+   the telemetry once a second; without it the tab says what to turn on. For the buttons and
+   switches, set **Game Telemetry Actions** to **Yes** (in `user.cfg`:
+   `server.game.telemetry.trigger.actions.enabled = 1`). That lets any app that has your telemetry
+   passphrase send the game the actions it offers, so leave it off if you don't use them.
 2. Start SC Watch MFD. It finds the passphrase in your game profile, in the usual install places:
    `Program Files\Roberts Space Industries\StarCitizen`, `Roberts Space Industries\StarCitizen`,
    `Games\StarCitizen` or `StarCitizen` on any drive (or the usual Wine and Lutris prefixes on
@@ -130,8 +166,8 @@ sc-watch-mfd [options]
   --demo-at <seconds>    Start the demo this far into the flight (0-185).
   --address <host:port>  Where the game's telemetry listens (default 127.0.0.1:2942).
   --game <folder>        A Star Citizen folder to look in for the passphrase. Repeatable.
-  --page <name>          Stay on one page: flt, ship, wpn, nav, plt, sys, perf
-                         or cfg.
+  --page <name>          Stay on one page: flt, ship, wpn, nav, plt, sys, cfg, or perf
+                         for the second tab of sys.
   --list-actions         Save the list of actions the game lets apps trigger, then quit.
   --out <file>           Where --list-actions saves it (Markdown, or CSV for a .csv name).
 ```

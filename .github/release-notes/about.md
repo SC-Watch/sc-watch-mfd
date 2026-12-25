@@ -4,7 +4,7 @@
 
 A multi-function display (MFD) for Star Citizen, from the game's own telemetry: flight, ship,
 weapons, navigation, pilot and game data on a second screen or a small monitor in a cockpit build,
-with switches for the ship's flight, gunnery and HUD settings.
+with buttons for the ship's controls that change with what you are doing.
 
 **This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space
 Industries or Cloud Imperium Games.**
@@ -13,17 +13,17 @@ Industries or Cloud Imperium Games.**
 connections: no updates, analytics or crash reports. It reads one value from your game profile, the
 telemetry passphrase, keeps it in memory only, and never writes it down, logs it or shows it. It
 writes no files and saves no history (except the action list, when you ask for it with
-`--list-actions`); the PERF page's two-minute graphs live in memory only.
+`--list-actions`); the two-minute performance graphs live in memory only.
 
-**What it does in the game.** Only what you press: a press on a row of the CFG page sends the game
-one action, once, to change that setting. Nothing else in it acts in the game, and nothing it reads
-makes it send an action.
+**What it does in the game.** Only what you press: each press of a button or switch sends the game
+one action, once. The buttons on the screen change by themselves with what you are doing, but
+nothing it reads makes it send an action. It has no macros.
 
 **Install.** Download the zip (Windows) or the tar.gz (Linux), unpack it anywhere and run
 `sc-watch-mfd`; nothing is installed. Or turn on the **SC Watch MFD** module under *Settings →
 Modules* in SC All-In-One 0.4.0 or later, which installs, updates, starts and stops it for you. In
 the game, turn on *Options → Comms, FOIP, VR & Head Tracking → Game Telemetry*, and *Game Telemetry
-Actions* there if you want the CFG page's switches to work. `sha256sums.txt` has the checksum of
+Actions* there if you want the buttons and switches to work. `sha256sums.txt` has the checksum of
 each download. Windows may warn about an unrecognised publisher because the build isn't
 code-signed: choose *More info*, then *Run anyway*.
 

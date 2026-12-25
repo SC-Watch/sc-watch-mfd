@@ -1,15 +1,15 @@
-//! The MFD's pages, and the rule that picks one from what the player is doing.
+//! The MFD's pages: what the game sends, laid out by subject. The buttons under them are in
+//! [`crate::deck`].
 
 use eframe::egui::Ui;
 use sc_telemetry_client::TrackedContract;
 use sc_telemetry_proto::v1::{
-    ActorCrewRole, ActorLocomotionState, ActorOperatorMode, GameState, QuantumTravelState,
-    TelemetryStreamResponse, VehicleAnnunciator, vehicle_annunciator::AnnunciatorState,
+    GameState, TelemetryStreamResponse, VehicleAnnunciator, vehicle_annunciator::AnnunciatorState,
 };
 
 use crate::perf::{self, History};
 use crate::read::{self, reading, switch};
-use crate::theme::{self, AMBER, BRIGHT, CYAN, DIM, FAINT, GREY, MUTED};
+use crate::theme::{self, AMBER, BRIGHT, CYAN, FAINT, GREY, MUTED};
 use crate::widgets::{bar, heading_tape, lamp, line, list_row, pair, readout, section, shield_plot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,20 +20,21 @@ pub enum Page {
     Nav,
     Pilot,
     System,
+    /// The second tab of SYS.
     Performance,
     /// The ship's settings, which the player can change. Drawn by [`crate::config`].
     Config,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [
+    /// Those with a key of their own.
+    pub const ALL: [Page; 7] = [
         Page::Flight,
         Page::Ship,
         Page::Weapons,
         Page::Nav,
         Page::Pilot,
         Page::System,
-        Page::Performance,
         Page::Config,
     ];
 
@@ -45,8 +46,7 @@ impl Page {
             Page::Weapons => "WPN",
             Page::Nav => "NAV",
             Page::Pilot => "PLT",
-            Page::System => "SYS",
-            Page::Performance => "PERF",
+            Page::System | Page::Performance => "SYS",
             Page::Config => "CFG",
         }
     }
@@ -67,7 +67,7 @@ impl Page {
 
     /// The page `step` places along, round the end.
     pub fn step(self, step: i32) -> Page {
-        let here = Page::ALL.iter().position(|p| *p == self).unwrap_or(0);
+        let here = Page::ALL.iter().position(|p| p.key() == self.key()).unwrap_or(0);
         #[allow(clippy::cast_possible_wrap, clippy::cast_possible_truncation)]
         let count = Page::ALL.len() as i32;
         #[allow(
@@ -81,54 +81,13 @@ impl Page {
 
     pub fn parse(name: &str) -> Option<Page> {
         let name = name.to_ascii_lowercase();
+        if ["perf", "performance"].contains(&name.as_str()) {
+            return Some(Page::Performance);
+        }
         Page::ALL.into_iter().find(|p| {
             let long = format!("{p:?}").to_ascii_lowercase();
             name == p.key().to_ascii_lowercase() || name == long
         })
-    }
-}
-
-/// The page that fits what the player is doing: quantum travel shows NAV, combat shows WPN,
-/// the pilot's seat shows FLT, another seat SHIP, on foot PLT, and the menus SYS.
-pub fn auto_page(frame: &TelemetryStreamResponse) -> Page {
-    let in_game = frame
-        .game
-        .as_ref()
-        .is_some_and(|g| g.state == GameState::InGame as i32);
-    let Some(actor) = frame.actor.as_ref().and_then(|a| a.state.as_ref()) else {
-        return Page::System;
-    };
-    if !in_game {
-        return Page::System;
-    }
-    let vehicle = frame.vehicle.as_ref().and_then(|v| v.state.as_ref());
-    let mode = actor
-        .operator_mode
-        .and_then(|m| ActorOperatorMode::try_from(m).ok());
-    let qt = vehicle
-        .and_then(|v| v.quantum_travel.as_ref())
-        .and_then(|q| QuantumTravelState::try_from(q.state).ok());
-    if matches!(
-        qt,
-        Some(QuantumTravelState::Aligning | QuantumTravelState::Traveling)
-    ) || mode == Some(ActorOperatorMode::QuantumNavigation)
-    {
-        return Page::Nav;
-    }
-    if matches!(
-        mode,
-        Some(ActorOperatorMode::Combat | ActorOperatorMode::Turret | ActorOperatorMode::Missile)
-    ) {
-        return Page::Weapons;
-    }
-    let seated = ActorLocomotionState::try_from(actor.locomotion) == Ok(ActorLocomotionState::Seated);
-    if !seated || vehicle.is_none() {
-        return Page::Pilot;
-    }
-    match ActorCrewRole::try_from(actor.crew_role) {
-        Ok(ActorCrewRole::Pilot) => Page::Flight,
-        Ok(ActorCrewRole::Gunner) => Page::Weapons,
-        _ => Page::Ship,
     }
 }
 
@@ -138,7 +97,7 @@ pub struct View<'a> {
     pub contract: Option<&'a TrackedContract>,
     /// Lines about the connection, for the SYS page.
     pub link: &'a [(&'static str, String)],
-    /// The last two minutes of performance figures, for the PERF page.
+    /// The last two minutes of performance figures.
     pub perf: &'a History,
 }
 
@@ -151,7 +110,7 @@ pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
         Page::Pilot => pilot(ui, view.frame),
         Page::System => system(ui, view.frame, view.link),
         Page::Performance => perf::page(ui, view.frame, view.perf),
-        // The app draws it: it needs more than a view.
+        // The app draws it: it takes presses.
         Page::Config => {}
     }
 }
@@ -209,29 +168,21 @@ fn flight(ui: &mut Ui, frame: &TelemetryStreamResponse) {
         readout(&mut c[1], w, "ALT", reading(frame, "alt").as_ref(), theme::BIG);
         readouts(&mut c[1], frame, &["radar_alt", "atmo_density"], 1, theme::MID);
         bars(&mut c[2], frame, &["h2_fuel", "qt_fuel", "boost_reserves"]);
-        readouts(&mut c[2], frame, &["master_mode", "gear"], 2, theme::BODY);
-        readouts(&mut c[2], frame, &["is_landed", "g_max"], 2, theme::BODY);
+        readouts(&mut c[2], frame, &["master_mode", "g_max"], 2, theme::BODY);
     });
     ui.add_space(4.0);
-    section(ui, "IFCS");
+    // The rest of the flight computer's settings are on buttons, or on CFG.
     switches(
         ui,
         frame,
         &[
-            "ifcs_coupled",
-            "ifcs_esp",
-            "ifcs_g_safe",
-            "ifcs_cruise",
-            "ifcs_speed_limiter",
-            "ifcs_prox_assist",
-            "ifcs_prox_assist_landing",
-            "ifcs_stability",
-            "ifcs_gravity_comp",
-            "ifcs_wind_comp",
             "ifcs_core",
+            "ifcs_stability",
+            "ifcs_wind_comp",
+            "ifcs_prox_assist_landing",
             "ifcs_command_behaviour",
         ],
-        4,
+        5,
     );
 }
 
@@ -287,10 +238,6 @@ fn ship(ui: &mut Ui, frame: &TelemetryStreamResponse) {
             &mut c[1],
             frame,
             &[
-                "pwr_plants",
-                "pwr_engines",
-                "pwr_weapons",
-                "pwr_shields",
                 "pwr_shield_emitters",
                 "pwr_coolers",
                 "pwr_life_support",
@@ -299,31 +246,16 @@ fn ship(ui: &mut Ui, frame: &TelemetryStreamResponse) {
             ],
             3,
         );
-        section(&mut c[1], "SYSTEMS");
-        readouts(
+        section(&mut c[1], "ANNUNCIATORS");
+        lamps(
             &mut c[1],
             frame,
-            &["doors_open", "doors_lock", "lights"],
-            3,
-            theme::BODY,
-        );
-        readouts(
-            &mut c[1],
-            frame,
-            &["gear", "vtol", "transformation"],
-            3,
-            theme::BODY,
+            &[
+                "PWR", "WPN", "THR", "SHLD", "COOL", "QDRV", "RADR", "PROX", "HIT", "MISL",
+            ],
+            5,
         );
     });
-    section(ui, "ANNUNCIATORS");
-    lamps(
-        ui,
-        frame,
-        &[
-            "PWR", "WPN", "THR", "SHLD", "COOL", "QDRV", "RADR", "PROX", "HIT", "MISL",
-        ],
-        5,
-    );
 }
 
 fn weapons(ui: &mut Ui, frame: &TelemetryStreamResponse) {
@@ -370,22 +302,6 @@ fn weapons(ui: &mut Ui, frame: &TelemetryStreamResponse) {
             );
         }
     });
-    section(ui, "SETTINGS");
-    switches(
-        ui,
-        frame,
-        &[
-            "wpn_gimbal",
-            "wpn_stagger",
-            "wpn_prec_lines",
-            "wpn_magnified",
-            "wpn_single_pip",
-            "wpn_lag_pip",
-            "wpn_pip_fade",
-            "turret_light_amp",
-        ],
-        4,
-    );
     section(ui, "WARNINGS");
     lamps(ui, frame, &["WPN", "MISL", "HIT", "SHLD", "RADR"], 5);
 }
@@ -536,15 +452,6 @@ fn system(ui: &mut Ui, frame: &TelemetryStreamResponse, link: &[(&'static str, S
         for (label, value) in link {
             kv(&mut c[1], label, value);
         }
-        section(&mut c[0], "PERFORMANCE");
-        if debug.is_some() {
-            readouts(&mut c[0], frame, &["fps", "frame_ms"], 2, theme::MID);
-            readouts(&mut c[0], frame, &["ping", "server_fps"], 2, theme::BODY);
-            line(&mut c[0], "More on the PERF page.", DIM);
-        } else {
-            line(&mut c[0], "Off. Turn on Game Telemetry", MUTED);
-            line(&mut c[0], "Debug Info; see the PERF page.", MUTED);
-        }
     });
 }
 
@@ -558,16 +465,6 @@ fn kv(ui: &mut Ui, key: &str, value: &str) {
 mod tests {
     use super::*;
     use crate::demo;
-
-    #[test]
-    fn auto_page_follows_the_demo_flight() {
-        let page_at = |t| auto_page(&demo::frame_at(t, 1));
-        assert_eq!(page_at(2.0), Page::Pilot, "standing by the ship");
-        assert_eq!(page_at(30.0), Page::Flight, "flying out");
-        assert_eq!(page_at(80.0), Page::Weapons, "in a fight");
-        assert_eq!(page_at(110.0), Page::Nav, "in quantum travel");
-        assert_eq!(page_at(180.0), Page::Pilot, "walked off the ship");
-    }
 
     #[test]
     fn page_names_parse() {
@@ -586,6 +483,7 @@ mod tests {
         assert_eq!(Page::Flight.step(1), Page::Ship);
         assert_eq!(Page::Flight.step(-1), Page::Config);
         assert_eq!(Page::Config.step(1), Page::Flight);
+        assert_eq!(Page::Performance.step(1), Page::Config);
     }
 
     /// Draws every page for frames across the whole demo flight, and an empty frame. Any field
@@ -603,7 +501,7 @@ mod tests {
         let mut frames: Vec<_> = (0..19).map(|i| demo::frame_at(f64::from(i) * 10.0, 1)).collect();
         frames.push(TelemetryStreamResponse::default());
         for frame in &frames {
-            for page in Page::ALL {
+            for page in Page::ALL.into_iter().chain([Page::Performance]) {
                 let view = View {
                     frame,
                     contract: None,

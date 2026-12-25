@@ -1,5 +1,5 @@
 //! SC Watch MFD: a multi-function display for Star Citizen's telemetry. It shows what the game
-//! sends, and changes only the ship settings the player presses on the CFG page.
+//! sends, with buttons for what the player is doing, and sends the game only what they press.
 //!
 //! This project is unofficial and independent. It is neither endorsed nor supported by
 //! Roberts Space Industries or Cloud Imperium Games.
@@ -7,6 +7,8 @@
 mod actions;
 mod app;
 mod config;
+mod control;
+mod deck;
 #[cfg_attr(not(feature = "demo"), allow(dead_code))]
 mod demo;
 mod link;
@@ -17,6 +19,7 @@ mod read;
 mod report;
 mod scale;
 mod theme;
+mod touch;
 mod widgets;
 
 use std::path::PathBuf;
@@ -26,7 +29,7 @@ use eframe::egui;
 const DEFAULT_ADDR: &str = "127.0.0.1:2942";
 
 const HELP: &str = "\
-SC Watch MFD: a display for Star Citizen's telemetry, with switches for the ship's settings.
+SC Watch MFD: a display for Star Citizen's telemetry, with buttons for the ship's controls.
 
 Usage: sc-watch-mfd [options]
 
@@ -38,7 +41,7 @@ Options:
   --game <folder>      A Star Citizen folder (StarCitizen or a channel such as LIVE) to look
                        in for the passphrase. Can be given more than once.
   --page <name>        Start on a page and stay there: flt, ship, wpn, nav, plt, sys,
-                       perf or cfg.
+                       cfg, or perf for the second tab of sys.
                        Without it the MFD picks the page from what you are doing.
   --list-actions       Ask the game which actions apps may trigger, print the list and save
                        it, then quit (no window). It triggers nothing.
@@ -48,7 +51,7 @@ Options:
   -V, --version        Show the version.
 
 The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
-Keys: 1-8 pick a page, the arrow keys step through them, A goes back to automatic.
+Keys: 1-7 pick a page, the arrow keys step through them, A goes back to automatic.
 Everything grows with the window; Ctrl + and Ctrl - adjust the size, Ctrl 0 resets it.
 
 This project is unofficial and independent. It is neither endorsed nor supported by
