@@ -58,6 +58,31 @@ pub fn spaced(painter: &Painter, text: &str, font: FontId, colour: Color32, spac
     painter.layout_job(job)
 }
 
+/// One line of text no wider than `room`: smaller if need be, and cut short if that isn't enough.
+pub fn fitted(painter: &Painter, text: &str, font: FontId, colour: Color32, room: f32) -> Arc<Galley> {
+    let whole = painter.layout_no_wrap(text.to_owned(), font.clone(), colour);
+    if whole.size().x <= room {
+        return whole;
+    }
+    let size = (font.size * room / whole.size().x * 0.99).max(font.size * 0.65);
+    paragraph(painter, text, FontId::new(size, font.family), colour, room, 1)
+}
+
+/// Text wrapped to `room` on at most `rows` lines, cut short if it is longer.
+pub fn paragraph(
+    painter: &Painter,
+    text: &str,
+    font: FontId,
+    colour: Color32,
+    room: f32,
+    rows: usize,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::simple(text.to_owned(), font, colour, room.max(1.0));
+    job.wrap.max_rows = rows;
+    job.wrap.break_anywhere = rows == 1;
+    painter.layout_job(job)
+}
+
 /// A heading for a group of instruments: a tab with a cut corner, and a rule to the right.
 pub fn section(ui: &mut Ui, title: &str) {
     section_with_note(ui, title, None);
@@ -96,13 +121,18 @@ pub fn section_with_note(ui: &mut Ui, title: &str, note: Option<(&str, Color32)>
         Stroke::new(1.0, LINE),
     );
     if let Some((note, colour)) = note {
-        painter.text(
-            pos2(rect.right(), rect.center().y - 1.0),
-            Align2::RIGHT_CENTER,
+        let note = fitted(
+            &painter,
             note,
             sans(theme::SMALL),
             colour,
+            rect.right() - tab_right - 8.0,
         );
+        let at = pos2(
+            rect.right() - note.size().x,
+            rect.center().y - 1.0 - note.size().y / 2.0,
+        );
+        painter.galley(at, note, colour);
     }
 }
 
@@ -167,9 +197,14 @@ pub fn lit_pips(fraction: f64, count: usize) -> usize {
 
 /// A row of pips across `track`, the first ones lit to `fraction`.
 pub fn pips(painter: &Painter, track: Rect, fraction: Option<f64>, colour: Color32) {
+    pips_of(painter, track, 12.0, fraction, colour);
+}
+
+/// The same with a pip every `step` or so.
+pub fn pips_of(painter: &Painter, track: Rect, step: f32, fraction: Option<f64>, colour: Color32) {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let count = ((track.width() / 12.0).floor() as usize).clamp(8, 40);
-    let gap = 2.0;
+    let count = ((track.width() / step).floor() as usize).clamp(8, 40);
+    let gap = (step / 4.0).min(2.0);
     #[allow(clippy::cast_precision_loss)]
     let width = (track.width() - gap * (count as f32 - 1.0)) / count as f32;
     let lit = fraction.map_or(0, |f| lit_pips(f, count));

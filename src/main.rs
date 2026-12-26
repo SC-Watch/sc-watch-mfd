@@ -11,7 +11,12 @@ mod control;
 mod deck;
 #[cfg_attr(not(feature = "demo"), allow(dead_code))]
 mod demo;
+mod emotes;
+mod figure;
 mod focus;
+mod foot;
+mod gamelog;
+mod items;
 mod link;
 mod pages;
 mod perf;
@@ -40,7 +45,9 @@ Options:
   --address <host:port>
                        Where the game's telemetry server listens (default 127.0.0.1:2942).
   --game <folder>      A Star Citizen folder (StarCitizen or a channel such as LIVE) to look
-                       in for the passphrase. Can be given more than once.
+                       in for the passphrase and the log. Can be given more than once.
+  --no-game-log        Don't read the game's Game.log, where the gear and injuries on the
+                       PLT page come from.
   --page <name>        Start on a page and stay there: flt, ship, wpn, nav, plt, sys,
                        cfg, or perf for the second tab of sys.
                        Without it the MFD picks the page from what you are doing.
@@ -76,6 +83,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             game_folders: Vec::new(),
             page: None,
             demo: None,
+            game_log: true,
         },
         list_actions: false,
         out: None,
@@ -100,6 +108,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 parsed.settings.page =
                     Some(pages::Page::parse(&text).ok_or_else(|| format!("--page: no page `{text}`"))?);
             }
+            "--no-game-log" => parsed.settings.game_log = false,
             "--list-actions" => parsed.list_actions = true,
             "--out" => parsed.out = Some(PathBuf::from(value("--out")?)),
             "-h" | "--help" => parsed.help = true,
@@ -169,6 +178,8 @@ mod tests {
         assert_eq!(parsed.settings.addr, DEFAULT_ADDR);
         assert_eq!(parsed.settings.demo, None);
         assert_eq!(parsed.settings.page, None);
+        assert!(parsed.settings.game_log);
+        assert!(!args(&["--no-game-log"]).expect("valid").settings.game_log);
     }
 
     #[test]

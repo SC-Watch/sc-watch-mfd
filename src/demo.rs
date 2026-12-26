@@ -17,6 +17,8 @@ use sc_telemetry_proto::v1::{
     vehicle_door_state::DoorLockState, vehicle_door_state::DoorOpenState,
 };
 
+use crate::gamelog::{Body, Part, Status};
+
 /// Frames a second, as the game sends by default.
 pub const HZ: f64 = 20.0;
 /// The length of the flight, in seconds.
@@ -31,6 +33,7 @@ const SIT: f64 = 8.0;
 const LIFT: f64 = 16.0;
 const SPACE: f64 = 62.0;
 const FIGHT: (f64, f64) = (64.0, 95.0);
+const HURT: f64 = 80.0;
 const ALIGN: f64 = 98.0;
 const JUMP: f64 = 106.0;
 const ARRIVE: f64 = 130.0;
@@ -194,9 +197,10 @@ fn actor(t: f64, seated: bool, opens_stream: bool) -> ActorFrame {
     let in_space = (SPACE..REENTER).contains(&t);
     ActorFrame {
         vitals: Some(ActorVitals {
+            // The hit at 80 s leaves injuries, which lower the most health there can be.
             health: Some(Gauge {
-                current: if t > 80.0 { 92.0 } else { 100.0 },
-                max: 100.0,
+                current: if t > HURT { 64.0 } else { 100.0 },
+                max: if t > HURT { 90.0 } else { 100.0 },
             }),
             oxygen: Some(Gauge {
                 current: 0.98,
@@ -253,6 +257,39 @@ fn actor(t: f64, seated: bool, opens_stream: bool) -> ActorFrame {
             ambient_radiation_rate: 0.02,
             breathable_atmosphere: !in_space,
         }),
+    }
+}
+
+/// What the game's log would say in the demo, which never reads a real one.
+pub fn log(frame: &TelemetryStreamResponse) -> Status {
+    let ms = frame
+        .header
+        .as_ref()
+        .map_or(START_UNIX_MS, |h| h.game_time_unix_ms);
+    let t = (ms - START_UNIX_MS) as f64 / 1000.0;
+    let mut body = Body::default();
+    let gear = [
+        ("behr_rifle_ballistic_01", "wep_stocked_2"),
+        ("behr_shotgun_ballistic_01", "wep_stocked_3"),
+        ("klwe_pistol_energy_01", "wep_sidearm"),
+        ("grin_multitool_01", "utility_attach_1"),
+        ("crlf_medgun_01", "gadget_attach_1"),
+    ];
+    for (id, (class, port)) in gear.into_iter().enumerate() {
+        body.receive(class, &id.to_string(), port, 0);
+    }
+    if !(SIT - 3.0..STAND + 2.0).contains(&t) {
+        body.receive(gear[0].0, "0", "weapon_attach_hand_right", 1);
+    }
+    if t > HURT {
+        body.injure(Part::LeftArm, 1);
+        body.injure(Part::Torso, 2);
+        body.injure(Part::RightLeg, 3);
+    }
+    Status {
+        body,
+        channel: Some("DEMO".to_owned()),
+        ..Status::default()
     }
 }
 
@@ -553,7 +590,40 @@ pub const ACTIONS: &[(&str, &str, bool)] = &[
     ("v_starmap", "player", false),
     ("visor_wipe", "player", false),
     ("pc_pit_inventory", "player_choice", false),
+    ("emote_agree", "player_emotes", false),
+    ("emote_angry", "player_emotes", false),
+    ("emote_atease", "player_emotes", false),
+    ("emote_attention", "player_emotes", false),
+    ("emote_blah", "player_emotes", false),
+    ("emote_bored", "player_emotes", false),
+    ("emote_bow", "player_emotes", false),
+    ("emote_burp", "player_emotes", false),
+    ("emote_cheer", "player_emotes", false),
+    ("emote_chicken", "player_emotes", false),
+    ("emote_clap", "player_emotes", false),
+    ("emote_come", "player_emotes", false),
+    ("emote_cry", "player_emotes", false),
+    ("emote_dance", "player_emotes", false),
+    ("emote_disagree", "player_emotes", false),
+    ("emote_failure", "player_emotes", false),
+    ("emote_flex", "player_emotes", false),
+    ("emote_flirt", "player_emotes", false),
+    ("emote_gasp", "player_emotes", false),
+    ("emote_gloat", "player_emotes", false),
+    ("emote_greet", "player_emotes", false),
+    ("emote_laugh", "player_emotes", false),
+    ("emote_launch", "player_emotes", false),
+    ("emote_point", "player_emotes", false),
+    ("emote_rude", "player_emotes", false),
+    ("emote_salute", "player_emotes", false),
+    ("emote_sit", "player_emotes", false),
+    ("emote_sleep", "player_emotes", false),
+    ("emote_smell", "player_emotes", false),
+    ("emote_taunt", "player_emotes", false),
+    ("emote_threaten", "player_emotes", false),
+    ("emote_wait", "player_emotes", false),
     ("emote_wave", "player_emotes", false),
+    ("emote_whistle", "player_emotes", false),
     ("v_close_all_doors", "seat_general", false),
     ("v_emergency_exit", "seat_general", false),
     ("v_enter_remote_turret_1", "seat_general", false),

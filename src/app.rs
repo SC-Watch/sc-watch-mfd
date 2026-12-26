@@ -14,8 +14,11 @@ use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 use crate::config;
 use crate::control::{Desk, Game};
-use crate::deck::{self, Keys, Watch};
+use crate::deck::{self, Keys, Tap, Watch};
+use crate::demo;
 use crate::focus::Focus;
+use crate::foot::{self, Foot};
+use crate::gamelog::{Follower, Status};
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
 use crate::report::{self, Report, Seen};
@@ -35,6 +38,8 @@ pub struct Settings {
     pub page: Option<Page>,
     /// Start the built-in demo from this many seconds into the flight.
     pub demo: Option<f64>,
+    /// Read the game's log, for the gear and injuries on the PLT page.
+    pub game_log: bool,
 }
 
 pub struct App {
@@ -55,6 +60,9 @@ pub struct App {
     keys: Keys,
     desk: Desk,
     tab: config::Tab,
+    foot: Foot,
+    /// Reads the game's log. `None` in the demo, and when the player turned it off.
+    log: Option<Follower>,
     /// Keeps the game in focus, where the desktop lets the MFD.
     focus: Option<Focus>,
 }
@@ -69,6 +77,8 @@ impl App {
             "SC Watch MFD {} started. Unofficial; it sends the game only what you press.",
             env!("CARGO_PKG_VERSION")
         ));
+        let log = (settings.game_log && settings.demo.is_none())
+            .then(|| Follower::start(settings.game_folders.clone()));
         let mut link = Link::new(settings.addr, settings.game_folders);
         match settings.demo {
             #[cfg(feature = "demo")]
@@ -96,6 +106,8 @@ impl App {
             keys: Keys::default(),
             desk: Desk::default(),
             tab: config::Tab::default(),
+            foot: Foot::default(),
+            log,
             focus: Focus::find(),
         }
     }
@@ -235,7 +247,21 @@ impl App {
         });
     }
 
-    fn link_lines(&self, status: &ConnectionStatus) -> Vec<(&'static str, String)> {
+    /// What the game's log says of the player, or the demo in its place.
+    fn game_log(&self, frame: &TelemetryStreamResponse) -> Status {
+        match &self.log {
+            Some(log) => log.status(),
+            None if self.link.source == Some(Source::Demo) => demo::log(frame),
+            None => Status::default(),
+        }
+    }
+
+    /// Whether the player turned the game's log off.
+    fn log_off(&self) -> bool {
+        self.log.is_none() && self.link.source != Some(Source::Demo)
+    }
+
+    fn link_lines(&self, status: &ConnectionStatus, log: &Status) -> Vec<(&'static str, String)> {
         let state = match status {
             ConnectionStatus::Connected => "connected".to_owned(),
             ConnectionStatus::Connecting => "connecting".to_owned(),
@@ -257,6 +283,7 @@ impl App {
             ("STATE", state),
             ("RATE", format!("{:.1} frames/s", self.rate)),
             ("ACTIONS", actions_line(self.link.actions().as_deref())),
+            ("GAME LOG", log_line(log, self.log_off())),
         ];
         if let Some(Source::Profile { file, .. }) = &self.link.source {
             lines.push(("PROFILE", file.display().to_string()));
@@ -280,16 +307,26 @@ impl App {
         let room = ui.available_rect_before_wrap();
         let mut top = room;
         let mut press = None;
+        if self.page != Page::Pilot {
+            self.foot.wheel.close();
+        }
         if let Some(deck) = deck {
             let foot = room.with_min_y(room.bottom() - Keys::height(deck, room.height()));
             top = room.with_max_y(foot.top() - 8.0);
             let (keys, desk) = (&mut self.keys, &mut self.desk);
+            let wheel = &mut self.foot.wheel;
             ui.scope_builder(UiBuilder::new().max_rect(foot), |ui| {
-                press = keys.page(ui, deck, room.height(), &game, desk, now);
+                match keys.page(ui, deck, room.height(), &game, desk, wheel.open, now) {
+                    Some(Tap::Press(pressed)) => press = Some(pressed),
+                    Some(Tap::Emotes) if wheel.open => wheel.close(),
+                    Some(Tap::Emotes) => wheel.open = true,
+                    None => {}
+                }
             });
         }
         let contract = self.link.contract();
-        let link = self.link_lines(status);
+        let (log, log_off) = (self.game_log(frame), self.log_off());
+        let link = self.link_lines(status, &log);
         let view = View {
             frame,
             contract: contract.as_ref(),
@@ -298,6 +335,17 @@ impl App {
         };
         ui.scope_builder(UiBuilder::new().max_rect(top), |ui| match self.page {
             Page::Config => press = config::page(ui, &mut self.tab, &game, &self.desk, now),
+            Page::Pilot => {
+                let view = foot::View {
+                    frame,
+                    contract: contract.as_ref(),
+                    log: &log,
+                    log_off,
+                    stale,
+                };
+                let emote = self.foot.page(ui, &view, &game, &self.desk, now);
+                press = emote.or(press);
+            }
             Page::System | Page::Performance => {
                 let pages = [Page::System, Page::Performance];
                 let chosen = usize::from(self.page == Page::Performance);
@@ -429,6 +477,18 @@ fn actions_line(actions: Option<&[sc_telemetry_proto::v1::TriggerableAction]>) -
     }
 }
 
+/// What came of reading the game's log.
+fn log_line(log: &Status, off: bool) -> String {
+    match &log.channel {
+        _ if off => "off (--no-game-log)".to_owned(),
+        None => "not found".to_owned(),
+        Some(channel) => format!(
+            "{channel}: {} gear, {} injury lines",
+            log.gear_lines, log.injury_lines
+        ),
+    }
+}
+
 /// A key along the top, as the game's screens draw theirs: cyan on a dark key, filled teal when
 /// chosen, with a bright edge when the player chose it rather than AUTO.
 fn soft_key(ui: &mut Ui, text: &str, selected: bool, pinned: bool) -> egui::Response {
@@ -455,6 +515,9 @@ impl eframe::App for App {
         self.watch_sequence(frame.as_ref());
         if let Some(frame) = &frame {
             self.perf.record(frame, Instant::now());
+            if let Some(log) = &self.log {
+                log.hear(frame);
+            }
         }
         for line in self.desk.follow(frame.as_ref(), Instant::now()) {
             report::say(&line);

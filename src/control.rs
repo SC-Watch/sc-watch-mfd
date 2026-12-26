@@ -435,7 +435,7 @@ impl Desk {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{config, deck, demo};
+    use crate::{config, deck, demo, emotes};
     use std::sync::mpsc::channel;
 
     /// Every control of the MFD, with those of the CFG page.
@@ -444,6 +444,7 @@ pub mod tests {
             .into_iter()
             .flat_map(config::Tab::controls)
             .chain(deck::DECKS.iter().flat_map(|d| d.controls))
+            .chain(emotes::GROUPS.iter().flat_map(|g| g.emotes))
     }
 
     pub fn named(name: &str) -> &'static Control {

@@ -141,6 +141,11 @@ pub fn lookup_in(channels: &[PathBuf]) -> Result<Found, Miss> {
 
 /// Looks in the folders given, then every install it can find.
 pub fn lookup(extra: &[PathBuf]) -> Result<Found, Miss> {
+    lookup_in(&channels(extra))
+}
+
+/// The channel folders in the folders given and in every install it can find.
+pub fn channels(extra: &[PathBuf]) -> Vec<PathBuf> {
     let mut channels = Vec::new();
     for folder in extra.iter().cloned().chain(install_folders()) {
         for channel in channels_in(&folder) {
@@ -149,7 +154,17 @@ pub fn lookup(extra: &[PathBuf]) -> Result<Found, Miss> {
             }
         }
     }
-    lookup_in(&channels)
+    channels
+}
+
+/// The `Game.log` written last in these channel folders, which is that of the game that is
+/// running, if one is.
+pub fn newest_log(channels: &[PathBuf]) -> Option<PathBuf> {
+    channels
+        .iter()
+        .filter_map(|channel| child(channel, "Game.log"))
+        .filter(|log| log.is_file())
+        .max_by_key(|log| modified(log))
 }
 
 /// A folder given as a channel (`.../StarCitizen/LIVE`) or as the folder that holds the

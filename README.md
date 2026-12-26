@@ -25,7 +25,7 @@ Industries or Cloud Imperium Games.**
   | SHIP | Ship | Shield faces, hull, power to the smaller systems, the ten warning lights | Power, engines, weapons, shields, lights, doors, locks, gear, VTOL, transform |
   | WPN | Weapons | Master mode, weapons and their state, preset, decoys and noise, warnings | Combat, or turret in a turret |
   | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract | Quantum travel |
-  | PLT | Pilot | Health, oxygen, hunger, thirst, body temperature, heart rate, environment, crime stat, balance | On foot |
+  | PLT | On foot | Your body with its injuries, the gear you carry, health, heart rate, oxygen, body temperature, hydration, nutrition, the air around you, zone, crime stat, balance, tracked contract: see [the on-foot page](#the-on-foot-page) | On foot, and the emote wheel |
   | SYS | System | Two tabs. STATUS: game state, shard, connection, and on KDE Plasma [a switch that keeps the game in focus](#keep-the-game-in-focus-kde-plasma). PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
   | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
 
@@ -33,7 +33,8 @@ Industries or Cloud Imperium Games.**
   [the next part](#buttons-that-follow-what-you-are-doing). Pick a page yourself and it stays, but
   the buttons on FLT and WPN still follow.
 - Labels, units, number formats and warning limits come from CIG's field catalog, the same one
-  CIG's StarDeck plugin uses.
+  CIG's StarDeck plugin uses. A few on the on-foot page are the MFD's own, such as pressure in
+  atmospheres.
 - Values turn amber or red when the catalog's limits say so (low fuel, low health, radiation).
   **NO NEW DATA** appears when the game stops sending frames.
 - Everything grows with the window, keys included, so it can be read and touched full screen: on a
@@ -61,7 +62,7 @@ travel and so on. In AUTO the MFD shows the page and the ten or so buttons that 
 | Salvage mode | FLT | All heads, left, right, fracture, disintegrate, beam spacing and its axis, modifiers, gimbal |
 | Scanning mode | FLT | Scan, focus down and up, ping, lights, flight, guns, mining, salvage and quantum modes |
 | Another seat | SHIP | Power, engines, weapons, shields, lights, doors, door locks, landing gear, VTOL, transform |
-| On foot | PLT | Flashlight, helmet, wipe visor, inventory, mobiGlas, starmap |
+| On foot | PLT | Flashlight, helmet, wipe visor, inventory, mobiGlas, starmap, emotes |
 | In the menus | SYS | None |
 
 - **A button shows the ship's state**, not what you pressed: UP, DOWN or MOVING for the gear, OPEN
@@ -83,6 +84,43 @@ says why.
 
 The buttons need **Game Telemetry Actions** set to **Yes** in the game's options, off by default.
 Without it the MFD still shows everything, and the buttons only show the ship's state.
+
+## The on-foot page
+
+PLT shows how you are, on one screen:
+
+- **Your body**, with an injured part in amber or red and its tier: 1 is the worst, 3 the mildest. The
+  figure faces you, so its left arm is on your right; the label names the part.
+- **Your gear**: what is in your hand, on your back, at your side and in two utility places. What is in
+  your hand is lit, in its own place too.
+- **Health** in a ring, where dark red is what an injury has taken off its maximum, and your **heart
+  rate**. The trace beats at the rate the game sends; its shape is drawn.
+- **Tiles** for oxygen, body temperature, hydration, nutrition, the temperature outside, pressure,
+  gravity, radiation and whether you can breathe the air. Hydration and nutrition turn amber at 25% and
+  red at 10%, which are the MFD's own limits: the game gives none.
+- **Status and contract**: on foot, in EVA or your seat; armistice zone, jurisdiction, crime stat,
+  intoxication, balance; and the tracked contract with its objective and the time left.
+
+**EMOTES** opens a wheel over the body with the 34 emotes the game offers apps. Touch a group in the
+inner ring, then an emote in the outer one. It stays open until you press CLOSE or EMOTES again.
+
+### Gear and injuries come from the game's log
+
+The telemetry says nothing about gear or where you are hurt, so the MFD reads them from the `Game.log`
+the game writes in its folder. CIG doesn't document that file and changes it between releases, so:
+
+- **Injuries may not show.** Other tools' authors found the notices that name the body part in logs of
+  4.8, but not in those of 5.0 they looked at. When the game lowers your maximum health and the log
+  names no part, the figure turns amber and says INJURED, PART UNKNOWN. An all-cyan figure is no proof
+  that you are unhurt.
+- **Gear can be out of date.** The log says when an item comes to a place, not when it leaves one. What
+  you drop or store shows until something else takes its place, or you respawn.
+- The SYS page has a GAME LOG line: which log it reads, and how many lines about gear and injuries it
+  has found. If it finds none, please say so in [Issues](https://github.com/SC-Watch/sc-watch-mfd/issues),
+  without posting your log: it holds your account's name and more.
+
+This part was built from other tools' descriptions of the log, and has not been tried on the live game
+yet. `--no-game-log` turns it off.
 
 ## The CFG page
 
@@ -127,8 +165,8 @@ desktops or Windows yet: click the game after you tap the MFD.
   button or a switch, one action for each press. Nothing it reads makes it send an action, in AUTO
   either; it has no macros, timers or saved set-ups, and it never sends a key press or a mouse
   click.
-- It shows only what the game's telemetry gives: no radar contacts, other players, targets,
-  cargo or mining data. The mining and salvage buttons have no state for that reason.
+- It shows only what the game's telemetry gives, and your gear and injuries from its log: no radar
+  contacts, other players, targets, cargo or mining data. The mining and salvage buttons have no state for that reason.
 - It does not run on its own: Star Citizen must be running on the same computer with telemetry
   turned on.
 
@@ -139,8 +177,14 @@ desktops or Windows yet: click the game after you tap the MFD.
   KEEP THE GAME IN FOCUS, it also asks KDE, on your computer, to read its window rules again.
 - It reads one value from your game profile, the telemetry passphrase, from
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. It looks for that
-  folder where you say (`--game`) and in the usual install places. Apart from KDE's window rules
-  (below) it reads no other files, and it never opens or looks at the game's running program.
+  folder where you say (`--game`) and in the usual install places.
+- It reads the newest `<game folder>\<channel>\Game.log`, for the PLT page. From it, it takes only the
+  items the game puts on your own character, and the notices of your injuries, their treatment and your
+  death; it passes over every other line, and lines about other players. What it takes stays in
+  memory until the MFD closes. It never changes, copies or sends the log. Start it with
+  `--no-game-log` and it doesn't open the file.
+- Apart from those and KDE's window rules (below) it reads no other files, and it never opens or
+  looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
 - It saves no history and writes only two things, when you ask for them: the action list with
   `--list-actions`, and one rule in KDE's window rules with KEEP THE GAME IN FOCUS. On KDE it also
@@ -187,7 +231,10 @@ sc-watch-mfd [options]
   --demo                 Play a made-up demo flight instead of connecting to the game.
   --demo-at <seconds>    Start the demo this far into the flight (0-185).
   --address <host:port>  Where the game's telemetry listens (default 127.0.0.1:2942).
-  --game <folder>        A Star Citizen folder to look in for the passphrase. Repeatable.
+  --game <folder>        A Star Citizen folder to look in for the passphrase and the log.
+                         Repeatable.
+  --no-game-log          Don't read the game's Game.log, where the gear and injuries on the
+                         PLT page come from.
   --page <name>          Stay on one page: flt, ship, wpn, nav, plt, sys, cfg, or perf
                          for the second tab of sys.
   --list-actions         Save the list of actions the game lets apps trigger, then quit.
@@ -196,7 +243,8 @@ sc-watch-mfd [options]
 
 `--demo` needs no game: it runs CIG's mock telemetry server inside the program with a three-minute
 flight (take-off, a fight, a quantum jump, landing) so you can try the display. The ships, places
-and contract in it are made up.
+and contract in it are made up, and so are the injuries and who carries what: the demo never reads
+your log.
 
 ## List the game's actions
 

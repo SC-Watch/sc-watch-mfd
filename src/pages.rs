@@ -4,7 +4,8 @@
 use eframe::egui::Ui;
 use sc_telemetry_client::TrackedContract;
 use sc_telemetry_proto::v1::{
-    GameState, TelemetryStreamResponse, VehicleAnnunciator, vehicle_annunciator::AnnunciatorState,
+    ContractDetails, GameState, TelemetryStreamResponse, VehicleAnnunciator,
+    vehicle_annunciator::AnnunciatorState,
 };
 
 use crate::perf::{self, History};
@@ -18,6 +19,7 @@ pub enum Page {
     Ship,
     Weapons,
     Nav,
+    /// Drawn by [`crate::foot`].
     Pilot,
     System,
     /// The second tab of SYS.
@@ -58,7 +60,7 @@ impl Page {
             Page::Ship => "SHIP SYSTEMS",
             Page::Weapons => "WEAPONS",
             Page::Nav => "NAVIGATION",
-            Page::Pilot => "PILOT",
+            Page::Pilot => "ON FOOT",
             Page::System => "SYSTEM",
             Page::Performance => "PERFORMANCE",
             Page::Config => "CONFIGURATION",
@@ -107,11 +109,10 @@ pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
         Page::Ship => ship(ui, view.frame),
         Page::Weapons => weapons(ui, view.frame),
         Page::Nav => nav(ui, view.frame, view.contract),
-        Page::Pilot => pilot(ui, view.frame),
         Page::System => system(ui, view.frame, view.link),
         Page::Performance => perf::page(ui, view.frame, view.perf),
-        // The app draws it: it takes presses.
-        Page::Config => {}
+        // The app draws these: they take presses.
+        Page::Pilot | Page::Config => {}
     }
 }
 
@@ -370,15 +371,8 @@ fn contract_lines(ui: &mut Ui, frame: &TelemetryStreamResponse, contract: Option
         "{}/{} objectives",
         details.objectives_completed, details.objectives_total
     );
-    let now = frame.header.as_ref().map(|h| h.game_time_unix_ms);
-    if let (Some(ends), Some(now)) = (details.ends_at_unix_ms, now) {
-        let left = (ends - now).max(0) / 1000;
-        status.push_str(&format!(
-            "  ·  {}:{:02}:{:02} left",
-            left / 3600,
-            left / 60 % 60,
-            left % 60
-        ));
+    if let Some((left, _)) = time_left(frame, details) {
+        status.push_str(&format!("  ·  {left} left"));
     }
     if contract.pending() {
         status.push_str("  ·  updating");
@@ -386,38 +380,12 @@ fn contract_lines(ui: &mut Ui, frame: &TelemetryStreamResponse, contract: Option
     line(ui, status, MUTED);
 }
 
-fn pilot(ui: &mut Ui, frame: &TelemetryStreamResponse) {
-    readouts(
-        ui,
-        frame,
-        &["player_name", "locomotion", "crew_role", "operator_mode"],
-        4,
-        theme::BODY,
-    );
-    ui.add_space(4.0);
-    ui.columns(2, |c| {
-        section(&mut c[0], "VITALS");
-        bars(&mut c[0], frame, &["health", "oxygen", "hunger", "thirst"]);
-        readouts(&mut c[0], frame, &["body_temp", "heart_rate"], 2, theme::MID);
-        section(&mut c[1], "ENVIRONMENT");
-        readouts(
-            &mut c[1],
-            frame,
-            &["ext_temp", "ambient_radiation"],
-            2,
-            theme::MID,
-        );
-        readouts(&mut c[1], frame, &["gravity", "pressure"], 2, theme::MID);
-        readouts(&mut c[1], frame, &["breathable", "intoxication"], 2, theme::MID);
-    });
-    section(ui, "STATUS");
-    readouts(
-        ui,
-        frame,
-        &["seat_name", "uec", "crime_stat", "location"],
-        4,
-        theme::BODY,
-    );
+/// How long a contract has left, as `1:02:03` and in seconds, if it has a limit.
+pub fn time_left(frame: &TelemetryStreamResponse, details: &ContractDetails) -> Option<(String, i64)> {
+    let now = frame.header.as_ref()?.game_time_unix_ms;
+    let left = (details.ends_at_unix_ms? - now).max(0) / 1000;
+    let text = format!("{}:{:02}:{:02}", left / 3600, left / 60 % 60, left % 60);
+    Some((text, left))
 }
 
 fn system(ui: &mut Ui, frame: &TelemetryStreamResponse, link: &[(&'static str, String)]) {

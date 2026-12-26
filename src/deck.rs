@@ -16,6 +16,7 @@ use sc_telemetry_proto::v1::{
 };
 
 use crate::control::{Control, Desk, Game, HOLD, Hold, Press, Reading, Reads, ship};
+use crate::emotes;
 use crate::pages::Page;
 use crate::theme::{AMBER, DIM, GREY, MUTED, ON};
 use crate::widgets::{DeckKey, Row, deck_key, section_with_note};
@@ -337,6 +338,14 @@ const JUMP: Control = Control::key("JUMP", "v_toggle_qdrive_engagement")
 const PING: Control = Control::key("PING", "v_invoke_ping");
 const STARMAP: Control = Control::key("STARMAP", "v_starmap");
 
+/// What the player pressed under a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tap {
+    Press(Press),
+    /// The key that opens and closes the emote wheel. It sends nothing.
+    Emotes,
+}
+
 /// A page's buttons.
 pub struct Deck {
     pub title: &'static str,
@@ -479,7 +488,7 @@ const SCANNING: Deck = Deck {
 };
 const ON_FOOT: Deck = Deck {
     title: "ON FOOT",
-    per_row: 6,
+    per_row: 7,
     controls: &[
         Control::key("FLASHLIGHT", "toggle_flashlight"),
         Control::key("HELMET", "toggleEquipHelmet"),
@@ -494,6 +503,28 @@ const ON_FOOT: Deck = Deck {
 pub const DECKS: [&Deck; 11] = [
     &SHIP, &GROUND, &LANDING, &FLIGHT, &COMBAT, &TURRET, &QUANTUM, &MINING, &SALVAGE, &SCANNING, &ON_FOOT,
 ];
+
+impl Deck {
+    /// Whether the EMOTES key is at its end.
+    fn has_emotes(&self) -> bool {
+        self.title == ON_FOOT.title
+    }
+
+    fn keys(&self) -> usize {
+        self.controls.len() + usize::from(self.has_emotes())
+    }
+
+    /// Tall enough for a finger, and taller where the page leaves the room. The page over the
+    /// on-foot buttons makes use of all it gets.
+    fn key_height(&self, room: f32) -> f32 {
+        /// What the instruments of the tallest page take.
+        const INSTRUMENTS: f32 = 293.0;
+        let tallest = if self.has_emotes() { 58.0 } else { 74.0 };
+        ((room - INSTRUMENTS - HEAD) / 2.0 - GAP)
+            .floor()
+            .clamp(48.0, tallest)
+    }
+}
 
 /// The buttons under a page. FLT follows what the player is doing even when they chose the page;
 /// the others have their own.
@@ -543,11 +574,13 @@ impl Keys {
     /// The height the buttons take of a page `room` high.
     pub fn height(deck: &Deck, room: f32) -> f32 {
         #[allow(clippy::cast_precision_loss)]
-        let rows = deck.controls.len().div_ceil(deck.per_row) as f32;
-        HEAD + rows * (key_height(room) + GAP)
+        let rows = deck.keys().div_ceil(deck.per_row) as f32;
+        HEAD + rows * (deck.key_height(room) + GAP)
     }
 
-    /// Draws a deck, as [`Keys::height`] high. Returns what the player pressed, if anything.
+    /// Draws a deck, as [`Keys::height`] high. `emotes` says whether the emote wheel is open.
+    /// Returns what the player pressed, if anything.
+    #[allow(clippy::too_many_arguments)]
     pub fn page(
         &mut self,
         ui: &mut Ui,
@@ -555,8 +588,9 @@ impl Keys {
         room: f32,
         game: &Game<'_>,
         desk: &mut Desk,
+        emotes: bool,
         now: Instant,
-    ) -> Option<Press> {
+    ) -> Option<Tap> {
         let note = if let Some(note) = desk.note(now) {
             Some((note, AMBER))
         } else if game.actions_off() {
@@ -570,7 +604,7 @@ impl Keys {
         let per_row = deck.per_row as f32;
         let size = vec2(
             (ui.available_width() - GAP * (per_row - 1.0)) / per_row,
-            key_height(room),
+            deck.key_height(room),
         );
         let since = match self.shown {
             Some((title, since)) if title == deck.title => since,
@@ -592,7 +626,12 @@ impl Keys {
                 let row = desk.row(game, control);
                 pressed = self
                     .key(ui, rect, id, control, row, settled, game, desk, now)
+                    .map(Tap::Press)
                     .or(pressed);
+            }
+            if deck.has_emotes() {
+                let rect = Rect::from_min_size(pos2(x, strip.top() + GAP), size);
+                pressed = emotes_key(ui, rect, emotes, settled, game).or(pressed);
             }
         }
         if !ui.ctx().input(|i| i.pointer.any_down()) {
@@ -669,13 +708,31 @@ impl Keys {
     }
 }
 
-/// Tall enough for a finger, and taller where the page leaves the room.
-fn key_height(room: f32) -> f32 {
-    /// What the instruments of the tallest page take.
-    const INSTRUMENTS: f32 = 293.0;
-    ((room - INSTRUMENTS - HEAD) / 2.0 - GAP)
-        .floor()
-        .clamp(48.0, 74.0)
+/// The key that opens and closes the emote wheel.
+fn emotes_key(ui: &Ui, rect: Rect, open: bool, settled: bool, game: &Game<'_>) -> Option<Tap> {
+    // An open wheel can always be closed.
+    let usable = open || (emotes::offered(game) && !game.stale);
+    let word = if open {
+        "OPEN"
+    } else if usable || game.actions_off() {
+        ""
+    } else if game.stale {
+        "OLD DATA"
+    } else {
+        "NOT OFFERED"
+    };
+    let look = DeckKey {
+        label: "EMOTES",
+        word,
+        colour: if open { ON } else { DIM },
+        lamp: open,
+        usable,
+        ready: settled && usable,
+        takes_holding: false,
+        held: 0.0,
+    };
+    let id = ui.scope_id().with("emotes key");
+    deck_key(ui, rect, id, &look).clicked().then_some(Tap::Emotes)
 }
 
 /// What a button says of its control.
@@ -865,7 +922,7 @@ mod tests {
             assert!(place("LIGHTS").is_none_or(|p| p == 4), "{}", deck.title);
             assert!(place("LANDING GEAR").is_none_or(|p| p == 7), "{}", deck.title);
             assert!(
-                deck.controls.len() == deck.per_row || deck.controls.len() == 2 * deck.per_row,
+                deck.keys() == deck.per_row || deck.keys() == 2 * deck.per_row,
                 "{} leaves gaps",
                 deck.title
             );
@@ -895,7 +952,7 @@ mod tests {
             }
         }
 
-        /// Draws a deck `ms` after the start.
+        /// Draws a deck `ms` after the start, and returns what would go to the game.
         fn draw(
             &mut self,
             ms: u64,
@@ -903,6 +960,19 @@ mod tests {
             frame: &TelemetryStreamResponse,
             events: Vec<Event>,
         ) -> Option<Press> {
+            match self.tap(ms, deck, frame, events)? {
+                Tap::Press(press) => Some(press),
+                Tap::Emotes => None,
+            }
+        }
+
+        fn tap(
+            &mut self,
+            ms: u64,
+            deck: &'static Deck,
+            frame: &TelemetryStreamResponse,
+            events: Vec<Event>,
+        ) -> Option<Tap> {
             let actions = offered();
             let game = Game {
                 frame,
@@ -919,7 +989,7 @@ mod tests {
             let mut output = self.ctx.run_ui(input, |ui| {
                 pressed = self
                     .keys
-                    .page(ui, deck, 484.0, &game, &mut self.desk, now)
+                    .page(ui, deck, 484.0, &game, &mut self.desk, false, now)
                     .or(pressed);
             });
             output.textures_delta.clear();
@@ -929,18 +999,15 @@ mod tests {
 
     /// The middle of a deck's button, in [`Screen`].
     fn middle(deck: &Deck, name: &str) -> Pos2 {
-        let i = deck
-            .controls
-            .iter()
-            .position(|c| c.name == name)
-            .expect("on the deck");
+        let mut names = deck.controls.iter().map(|c| c.name).chain(["EMOTES"]);
+        let i = names.position(|n| n == name).expect("on the deck");
         #[allow(clippy::cast_precision_loss)]
         let (column, row, per_row) = (
             (i % deck.per_row) as f32,
             (i / deck.per_row) as f32,
             deck.per_row as f32,
         );
-        let height = key_height(484.0);
+        let height = deck.key_height(484.0);
         pos2(
             (column + 0.5) * 796.0 / per_row,
             HEAD + (row + 0.5) * (height + GAP) + GAP / 2.0,
@@ -978,6 +1045,23 @@ mod tests {
         // Until the game answers, it takes no other.
         assert_eq!(screen.draw(3100, &FLIGHT, &frame, finger(gear, true)), None);
         assert_eq!(screen.draw(3150, &FLIGHT, &frame, finger(gear, false)), None);
+    }
+
+    #[test]
+    fn the_emotes_key_opens_the_wheel_and_sends_nothing() {
+        let (mut screen, frame) = (Screen::new(), demo::frame_at(3.0, 1));
+        let key = middle(&ON_FOOT, "EMOTES");
+        screen.draw(0, &ON_FOOT, &frame, Vec::new());
+        screen.draw(950, &ON_FOOT, &frame, Vec::new());
+        assert_eq!(screen.tap(1000, &ON_FOOT, &frame, finger(key, true)), None);
+        assert_eq!(
+            screen.tap(1100, &ON_FOOT, &frame, finger(key, false)),
+            Some(Tap::Emotes)
+        );
+        let light = middle(&ON_FOOT, "FLASHLIGHT");
+        screen.draw(2000, &ON_FOOT, &frame, finger(light, true));
+        let press = screen.draw(2100, &ON_FOOT, &frame, finger(light, false));
+        assert_eq!(press.expect("a press").action(), "toggle_flashlight");
     }
 
     #[test]
