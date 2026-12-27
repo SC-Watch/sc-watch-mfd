@@ -1,6 +1,6 @@
 //! The MFD's pages: their names and order, and the plain ones: NAV and SYS. The SHIP page is in
-//! [`crate::cockpit`], PLT in [`crate::foot`], CFG in [`crate::config`], and the buttons under them
-//! in [`crate::deck`].
+//! [`crate::cockpit`], PLT in [`crate::foot`], MINING in [`crate::mining`], BLUEPRINTS in
+//! [`crate::blueprints`], CFG in [`crate::config`], and the buttons under them in [`crate::deck`].
 
 use eframe::egui::Ui;
 use sc_telemetry_client::TrackedContract;
@@ -16,6 +16,8 @@ pub enum Page {
     Ship,
     Nav,
     Pilot,
+    Mining,
+    Blueprints,
     System,
     /// The second tab of SYS.
     Performance,
@@ -25,7 +27,15 @@ pub enum Page {
 
 impl Page {
     /// Those with a key of their own.
-    pub const ALL: [Page; 5] = [Page::Ship, Page::Nav, Page::Pilot, Page::System, Page::Config];
+    pub const ALL: [Page; 7] = [
+        Page::Ship,
+        Page::Nav,
+        Page::Pilot,
+        Page::Mining,
+        Page::Blueprints,
+        Page::System,
+        Page::Config,
+    ];
 
     /// The soft-key text.
     pub fn key(self) -> &'static str {
@@ -33,6 +43,8 @@ impl Page {
             Page::Ship => "SHIP",
             Page::Nav => "NAV",
             Page::Pilot => "PLT",
+            Page::Mining => "MINING",
+            Page::Blueprints => "BLUEPRINTS",
             Page::System | Page::Performance => "SYS",
             Page::Config => "CFG",
         }
@@ -44,6 +56,8 @@ impl Page {
             Page::Ship => "SHIP",
             Page::Nav => "NAVIGATION",
             Page::Pilot => "ON FOOT",
+            Page::Mining => "MINING",
+            Page::Blueprints => "BLUEPRINTS",
             Page::System => "SYSTEM",
             Page::Performance => "PERFORMANCE",
             Page::Config => "CONFIGURATION",
@@ -95,7 +109,7 @@ pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
         Page::System => system(ui, view.frame, view.link),
         Page::Performance => perf::page(ui, view.frame, view.perf),
         // The app draws these: they take presses.
-        Page::Ship | Page::Pilot | Page::Config => {}
+        Page::Ship | Page::Pilot | Page::Mining | Page::Blueprints | Page::Config => {}
     }
 }
 

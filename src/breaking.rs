@@ -1,0 +1,354 @@
+//! Whether the player's lasers break a rock, and how much of their power that takes.
+//!
+//! A rock gives way when the power that gets into it reaches a fifth of its mass in kilograms.
+//! Resistance keeps some of the power out, and the laser, its modules and a gadget on the rock
+//! change that resistance. The numbers are in the game's files, but not how several changes come
+//! together: some of the community's calculators add them up, others multiply them. Both ways are
+//! worked out here, and where they differ the player is told the worse one.
+
+use crate::facts::{Effects, Facts, Gadget, Laser, Module};
+use crate::stash::Head;
+
+/// Power needed for each kilogram of rock.
+const POWER_PER_KG: f64 = 0.2;
+
+/// What is fitted at one seat.
+#[derive(Clone, Debug)]
+pub struct Fitted<'a> {
+    pub laser: &'a Laser,
+    pub modules: Vec<&'a Module>,
+}
+
+impl<'a> Fitted<'a> {
+    pub fn of(facts: &'a Facts, head: &Head) -> Option<Self> {
+        let laser = facts.laser(&head.laser)?;
+        let named = head.modules.iter().take(laser.slots);
+        Some(Self {
+            laser,
+            modules: named.filter_map(|m| facts.module(m)).collect(),
+        })
+    }
+
+    /// Its modules that work now. Those with a key of their own only do once it is pressed.
+    fn working(&self, active: bool) -> impl Iterator<Item = &'a Module> {
+        self.modules.iter().copied().filter(move |m| active || !m.active)
+    }
+
+    pub fn active(&self) -> impl Iterator<Item = &'a Module> {
+        self.modules.iter().copied().filter(|m| m.active)
+    }
+
+    fn power(&self, active: bool) -> f64 {
+        self.laser.power * self.working(active).map(|m| m.power).product::<f64>()
+    }
+}
+
+/// How several changes in per cent come together: the two ways, the smaller result first.
+fn together(changes: impl Iterator<Item = f64>) -> (f64, f64) {
+    let (mut added, mut multiplied) = (0.0, 1.0);
+    for change in changes {
+        added += change / 100.0;
+        multiplied *= 1.0 + change / 100.0;
+    }
+    let (added, multiplied) = (f64::max(1.0 + added, 0.0), f64::max(multiplied, 0.0));
+    (added.min(multiplied), added.max(multiplied))
+}
+
+fn changes(
+    fitted: &Fitted<'_>,
+    gadget: Option<&Gadget>,
+    active: bool,
+    which: fn(&Effects) -> f64,
+) -> (f64, f64) {
+    let modules = fitted.working(active).map(|m| which(&m.effects));
+    let gadget = gadget.map(|g| which(&g.effects));
+    together(
+        std::iter::once(which(&fitted.laser.effects))
+            .chain(modules)
+            .chain(gadget),
+    )
+}
+
+/// What the player reads off the rock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Deposit {
+    /// In kilograms.
+    pub mass: f64,
+    /// In per cent.
+    pub resistance: f64,
+}
+
+/// How much of the lasers' power a rock takes, in per cent: at best, and at worst.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Takes {
+    pub best: f64,
+    pub worst: f64,
+    /// Even at its least the laser gives more than the rock takes.
+    pub weak: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Yes,
+    /// It hangs on which way of working it out is right.
+    Close,
+    No,
+}
+
+impl Takes {
+    pub fn verdict(&self) -> Verdict {
+        if self.worst <= 100.0 {
+            Verdict::Yes
+        } else if self.best <= 100.0 {
+            Verdict::Close
+        } else {
+            Verdict::No
+        }
+    }
+
+    /// The one number to show: the worse, never rounded to a 100 that isn't.
+    pub fn percent(&self) -> u32 {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let percent = self.worst.min(9999.0).ceil() as u32;
+        percent
+    }
+}
+
+/// What it takes to break a rock with these lasers together. `active`: the modules that have a key
+/// are on. `None` without a laser or a rock.
+pub fn takes(rock: Deposit, lasers: &[Fitted<'_>], gadget: Option<&Gadget>, active: bool) -> Option<Takes> {
+    if lasers.is_empty() || rock.mass <= 0.0 {
+        return None;
+    }
+    let needed = rock.mass * POWER_PER_KG;
+    let resistance = (rock.resistance / 100.0).clamp(0.0, 1.0);
+    // How much gets in at worst and at best, at full power, and the least of any one laser.
+    let (mut little, mut much, mut least) = (0.0, 0.0, f64::INFINITY);
+    for fitted in lasers {
+        let (low, high) = changes(fitted, gadget, active, |e| e.resistance);
+        let through = |factor: f64| (1.0 - resistance * factor).max(0.0);
+        let power = fitted.power(active);
+        little += power * through(high);
+        much += power * through(low);
+        least = least.min(power * fitted.laser.least / fitted.laser.power * through(low));
+    }
+    let percent = |through: f64| {
+        if through > 0.0 {
+            needed / through * 100.0
+        } else {
+            f64::INFINITY
+        }
+    };
+    Some(Takes {
+        best: percent(much),
+        worst: percent(little),
+        weak: least > needed,
+    })
+}
+
+/// What the lasers and a gadget make of the rock's instability, at worst.
+pub fn instability(of: f64, lasers: &[Fitted<'_>], gadget: Option<&Gadget>) -> f64 {
+    let factors = lasers
+        .iter()
+        .map(|fitted| changes(fitted, gadget, false, |e| e.instability).1);
+    of * factors
+        .fold(None, |most: Option<f64>, f| Some(most.map_or(f, |m| m.max(f))))
+        .unwrap_or(1.0)
+}
+
+/// What helps, in a word or two: `EASIER, WILDER`.
+pub fn in_words(effects: &Effects) -> String {
+    let word = |value: f64, less: &'static str, more: &'static str| {
+        (value < 0.0).then_some(less).or((value > 0.0).then_some(more))
+    };
+    let words: Vec<_> = [
+        word(effects.resistance, "EASIER", "HARDER"),
+        word(effects.instability, "CALMER", "WILDER"),
+        word(effects.zone, "NARROWER", "WIDER"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if words.len() > 2 {
+        // The width of the zone matters least.
+        words[..2].join(", ")
+    } else {
+        words.join(", ")
+    }
+}
+
+/// The best way to break a rock that the lasers alone don't, if there is one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Way<'a> {
+    pub gadget: Option<&'a Gadget>,
+    /// With the modules that have a key on.
+    pub active: bool,
+    pub takes: Takes,
+}
+
+/// Looks for the simplest help first: modules on board, then a gadget, then both.
+pub fn way<'a>(rock: Deposit, lasers: &[Fitted<'_>], facts: &'a Facts) -> Option<Way<'a>> {
+    let has_active = lasers.iter().any(|l| l.active().next().is_some());
+    let with = |gadget: Option<&'a Gadget>, active: bool| {
+        let takes = takes(rock, lasers, gadget, active)?;
+        (takes.verdict() == Verdict::Yes).then_some(Way {
+            gadget,
+            active,
+            takes,
+        })
+    };
+    let best_gadget = |active: bool| {
+        let ways = facts.gadgets.iter().filter_map(|g| with(Some(g), active));
+        ways.min_by(|a, b| a.takes.worst.total_cmp(&b.takes.worst))
+    };
+    let modules = if has_active { with(None, true) } else { None };
+    modules
+        .or_else(|| best_gadget(false))
+        .or_else(|| has_active.then(|| best_gadget(true)).flatten())
+}
+
+/// The fewest lasers that break the rock, by their place in `lasers`.
+pub fn fewest(rock: Deposit, lasers: &[Fitted<'_>], gadget: Option<&Gadget>) -> Option<Vec<usize>> {
+    let sets = (1_u32..1 << lasers.len()).map(|set| {
+        (0..lasers.len())
+            .filter(|i| set & (1 << i) != 0)
+            .collect::<Vec<usize>>()
+    });
+    let enough = sets.filter_map(|set| {
+        let chosen: Vec<_> = set.iter().map(|i| lasers[*i].clone()).collect();
+        let takes = takes(rock, &chosen, gadget, false)?;
+        (takes.verdict() == Verdict::Yes).then_some((set.len(), takes.worst, set))
+    });
+    enough
+        .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)))
+        .map(|e| e.2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::facts::tests::facts;
+
+    fn head(laser: &str, modules: &[&str]) -> Head {
+        Head {
+            laser: laser.to_owned(),
+            modules: modules.iter().map(|m| (*m).to_owned()).collect(),
+            out: false,
+        }
+    }
+
+    const ROCK: Deposit = Deposit {
+        mass: 7000.0,
+        resistance: 36.0,
+    };
+
+    #[test]
+    fn a_prospector_falls_short_until_a_gadget_helps() {
+        let facts = facts();
+        let laser = [Fitted::of(&facts, &head("Arbor MH1", &[])).expect("known")];
+        let bare = takes(ROCK, &laser, None, false).expect("a sum");
+        // 1400 needed; 2340 × (1 − 0.36 × 1.25) = 1287 get in.
+        assert_eq!((bare.percent(), bare.verdict()), (109, Verdict::No));
+        assert!((bare.best - bare.worst).abs() < 1e-9, "one change, so no doubt");
+        assert!(!bare.weak);
+        let gadget = |name| facts.gadgets.iter().find(|g| g.name == name);
+        let with = takes(ROCK, &laser, gadget("OptiMax"), false).expect("a sum");
+        assert!((90.0..91.0).contains(&with.best), "{with:?}");
+        assert_eq!((with.percent(), with.verdict()), (94, Verdict::Yes));
+        let way = way(ROCK, &laser, &facts).expect("a gadget");
+        assert_eq!(way.gadget.map(|g| g.name.as_str()), Some("Sabir"));
+        assert!(!way.active);
+        assert_eq!(fewest(ROCK, &laser, None), None);
+    }
+
+    #[test]
+    fn modules_with_a_key_only_count_when_on() {
+        let facts = facts();
+        let laser = [Fitted::of(&facts, &head("Arbor MH1", &["Surge"])).expect("known")];
+        assert_eq!(takes(ROCK, &laser, None, false).map(|t| t.percent()), Some(109));
+        let way = way(ROCK, &laser, &facts).expect("the module");
+        assert!(way.active && way.gadget.is_none());
+        assert!(way.takes.percent() < 80, "{way:?}");
+        // A second module has no place on this laser.
+        let two = Fitted::of(&facts, &head("Arbor MH1", &["Surge", "Stampede"])).expect("known");
+        assert_eq!(two.modules.len(), 1);
+    }
+
+    #[test]
+    fn a_mole_says_how_many_lasers_it_takes() {
+        let facts = facts();
+        let arbor = Fitted::of(&facts, &head("Arbor MH2", &[])).expect("known");
+        let helix = Fitted::of(&facts, &head("Helix II", &["", "Rieger-C3"])).expect("known");
+        let lasers = [arbor.clone(), arbor.clone(), helix];
+        assert_eq!(fewest(ROCK, &lasers, None), Some(vec![2]));
+        let large = Deposit {
+            mass: 34_000.0,
+            resistance: 20.0,
+        };
+        assert_eq!(fewest(large, &lasers, None), Some(vec![2, 0]).map(sorted));
+        assert_eq!(fewest(Deposit { mass: 1e6, ..ROCK }, &lasers, None), None);
+        let one = takes(ROCK, std::slice::from_ref(&arbor), None, false).expect("a sum");
+        let three = takes(ROCK, &lasers, None, false).expect("a sum");
+        assert!(three.worst < one.worst);
+    }
+
+    fn sorted(mut v: Vec<usize>) -> Vec<usize> {
+        v.sort_unstable();
+        v
+    }
+
+    #[test]
+    fn a_small_rock_is_too_weak_for_a_strong_laser() {
+        let facts = facts();
+        let helix = [Fitted::of(&facts, &head("Helix I", &[])).expect("known")];
+        let small = Deposit {
+            mass: 1500.0,
+            resistance: 0.0,
+        };
+        assert!(takes(small, &helix, None, false).expect("a sum").weak);
+        // The small lasers and rocks of a ROC go by the same rule.
+        let roc = [Fitted::of(&facts, &head("Arbor MHV", &[])).expect("known")];
+        let gem = Deposit {
+            mass: 2.0,
+            resistance: 10.0,
+        };
+        let takes = takes(gem, &roc, None, false).expect("a sum");
+        assert_eq!(
+            (takes.percent(), takes.verdict(), takes.weak),
+            (56, Verdict::Yes, false)
+        );
+    }
+
+    #[test]
+    fn what_can_not_be_worked_out_is_not() {
+        let facts = facts();
+        let arbor = [Fitted::of(&facts, &head("Arbor MH1", &[])).expect("known")];
+        assert!(Fitted::of(&facts, &head("Death Ray", &[])).is_none());
+        assert_eq!(takes(ROCK, &[], None, false), None);
+        assert_eq!(takes(Deposit { mass: 0.0, ..ROCK }, &arbor, None, false), None);
+        // Nothing gets through.
+        let solid = Deposit {
+            resistance: 100.0,
+            ..ROCK
+        };
+        let takes = takes(solid, &arbor, None, false).expect("a sum");
+        assert_eq!((takes.verdict(), takes.percent()), (Verdict::No, 9999));
+    }
+
+    #[test]
+    fn gadgets_are_told_apart_in_words() {
+        let facts = facts();
+        let words: Vec<_> = facts
+            .gadgets
+            .iter()
+            .map(|g| (g.name.as_str(), in_words(&g.effects)))
+            .collect();
+        let of = |name| words.iter().find(|w| w.0 == name).map(|w| w.1.as_str());
+        assert_eq!(of("Sabir"), Some("EASIER, WILDER"));
+        assert_eq!(of("OptiMax"), Some("EASIER, NARROWER"));
+        assert_eq!(of("Waveshift"), Some("CALMER, WIDER"));
+        assert_eq!(of("BoreMax"), Some("HARDER, CALMER"));
+        let arbor = [Fitted::of(&facts, &head("Arbor MH1", &[])).expect("known")];
+        assert!((instability(200.0, &arbor, None) - 130.0).abs() < 1e-9);
+    }
+}

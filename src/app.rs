@@ -13,6 +13,7 @@ use sc_telemetry_client::stream::ConnectionStatus;
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 use crate::alert;
+use crate::blueprints::{self, Blueprints};
 use crate::buttons::Hand;
 use crate::cockpit::Cockpit;
 use crate::config;
@@ -21,19 +22,24 @@ use crate::controls;
 use crate::deck::{self, Keys, Situation, Tap, Watch};
 use crate::demo;
 use crate::emotes;
+use crate::facts::Facts;
 use crate::focus::Focus;
 use crate::foot::{self, Foot};
 use crate::gamelog::{Follower, Status};
 use crate::hangar::Hangar;
 use crate::link::{Link, Source};
+use crate::mining::{self, Mining};
 use crate::pages::{self, Page, View};
+use crate::received::Watcher;
 use crate::report::{self, Report, Seen};
 use crate::scale::Scale;
+use crate::scan::Scan;
+use crate::stash::{self, Stash};
 use crate::theme::{
     self, AMBER, BG, BRIGHT, CYAN, DIM, LINE, MUTED, PANEL, RED, ROUND, ROW, TEAL, mono, sans,
 };
 use crate::touch;
-use crate::widgets::{tabs, title_bar};
+use crate::widgets::{paragraph, tabs, title_bar};
 
 /// With no new frame for this long while connected, the values on screen are old.
 const STALE_AFTER: Duration = Duration::from_millis(1500);
@@ -44,7 +50,7 @@ pub struct Settings {
     pub page: Option<Page>,
     /// Start the built-in demo from this many seconds into the flight.
     pub demo: Option<f64>,
-    /// Read the game's log, for the gear and injuries on the PLT page.
+    /// Read the game's log, for the gear and injuries on the PLT page and the blueprints.
     pub game_log: bool,
     /// The player's folder of ship models, if they gave one.
     pub ship_models: Option<std::path::PathBuf>,
@@ -73,6 +79,15 @@ pub struct App {
     cockpit: Cockpit,
     /// Reads the game's log. `None` in the demo, and when the player turned it off.
     log: Option<Follower>,
+    /// Rocks, lasers and blueprints, or why they aren't there.
+    facts: Result<Facts, String>,
+    /// What the player hunts, has and mined.
+    stash: Stash,
+    mining: Mining,
+    blueprints: Blueprints,
+    /// Finds the blueprints the player received in the game's logs. `None` as for `log`.
+    received: Option<Watcher>,
+    scan: Scan,
     /// Keeps the game in focus, where the desktop lets the MFD.
     focus: Option<Focus>,
 }
@@ -89,6 +104,20 @@ impl App {
         ));
         let log = (settings.game_log && settings.demo.is_none())
             .then(|| Follower::start(settings.game_folders.clone()));
+        let facts = Facts::load();
+        if let Err(problem) = &facts {
+            report::say(problem);
+        }
+        let mut mining = Mining::default();
+        let stash = if settings.demo.is_some() {
+            mining.example();
+            demo::stash(unix_ms())
+        } else {
+            Stash::load(stash::folder().map(|f| f.join("player.json")))
+        };
+        let received = log
+            .is_some()
+            .then(|| Watcher::start(settings.game_folders.clone(), stash.received().clone()));
         let mut link = Link::new(settings.addr, settings.game_folders);
         match settings.demo {
             #[cfg(feature = "demo")]
@@ -120,6 +149,12 @@ impl App {
             foot: Foot::default(),
             cockpit: Cockpit::new(Hangar::new(settings.ship_models)),
             log,
+            facts,
+            stash,
+            mining,
+            blueprints: Blueprints::default(),
+            received,
+            scan: Scan::usual(),
             focus: Focus::find(),
         }
     }
@@ -172,12 +207,20 @@ impl App {
     }
 
     fn keyboard(&mut self, ui: &Ui) {
-        // Typing a passphrase is not picking pages.
-        if ui.ctx().text_edit_focused() {
+        // Typing a passphrase or a number is not picking pages.
+        if ui.ctx().text_edit_focused() || self.typing() {
             return;
         }
         ui.ctx().input(|i| {
-            let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
+            let digits = [
+                Key::Num1,
+                Key::Num2,
+                Key::Num3,
+                Key::Num4,
+                Key::Num5,
+                Key::Num6,
+                Key::Num7,
+            ];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
                     self.page = page;
@@ -196,19 +239,29 @@ impl App {
         });
     }
 
+    /// Whether the player is typing on the page shown.
+    fn typing(&self) -> bool {
+        match self.page {
+            Page::Mining => self.mining.typing(),
+            Page::Blueprints => self.blueprints.typing(),
+            _ => false,
+        }
+    }
+
     /// The keys along the top. Returns the room between those for the pages and AUTO.
     fn soft_keys(&mut self, ui: &mut Ui) -> Rect {
+        let least = if ui.available_width() < 760.0 { 54.0 } else { 72.0 };
         ui.horizontal(|ui| {
             for page in Page::ALL {
                 let chosen = self.page.key() == page.key();
-                if soft_key(ui, page.key(), chosen, !self.auto && chosen).clicked() {
+                if soft_key(ui, page.key(), chosen, !self.auto && chosen, least).clicked() {
                     self.page = page;
                     self.auto = false;
                 }
             }
             let left = ui.cursor().left();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let auto = soft_key(ui, "AUTO", self.auto, self.auto);
+                let auto = soft_key(ui, "AUTO", self.auto, self.auto, least);
                 if auto.clicked() {
                     self.auto = true;
                 }
@@ -293,7 +346,10 @@ impl App {
             ("STATE", state),
             ("RATE", format!("{:.1} frames/s", self.rate)),
             ("ACTIONS", actions_line(self.link.actions().as_deref())),
-            ("GAME LOG", log_line(log, self.log_off())),
+            (
+                "GAME LOG",
+                log_line(log, self.log_off(), self.stash.received_count()),
+            ),
             ("MODELS", self.cockpit.models()),
         ];
         if let Some(Source::Profile { file, .. }) = &self.link.source {
@@ -343,6 +399,9 @@ impl App {
                 }
             });
         }
+        if matches!(self.page, Page::Mining | Page::Blueprints) {
+            ui.scope_builder(UiBuilder::new().max_rect(top), |ui| self.gathering(ui, frame));
+        }
         let contract = self.link.contract();
         let (log, log_off) = (self.game_log(frame), self.log_off());
         let link = self.link_lines(status, &log);
@@ -387,6 +446,8 @@ impl App {
                     focus.switch(ui);
                 }
             }
+            // Drawn above.
+            Page::Mining | Page::Blueprints => {}
             Page::Nav => {
                 // What doesn't fit over the buttons in a small window scrolls.
                 ScrollArea::vertical()
@@ -400,6 +461,49 @@ impl App {
         if let Some(press) = press {
             let answer = self.link.trigger(press.action());
             self.desk.sent(press, answer, now);
+        }
+    }
+
+    /// The pages for mining and blueprints, which the telemetry has nothing for.
+    fn gathering(&mut self, ui: &mut Ui, frame: &TelemetryStreamResponse) {
+        let facts = match &self.facts {
+            Ok(facts) => facts,
+            Err(problem) => {
+                let text = format!("{problem}\nInstall the MFD again to get it back.");
+                let room = ui.available_width();
+                let text = paragraph(ui.painter(), &text, sans(theme::BODY), AMBER, room, 6);
+                ui.label(text);
+                return;
+            }
+        };
+        if self.page == Page::Mining {
+            let now = unix_ms();
+            let reader = match self.link.source {
+                Some(Source::Demo) => &demo::reader(),
+                _ => self.scan.look(now),
+            };
+            self.mining.hear(reader, facts, &self.stash);
+            let view = mining::View {
+                frame,
+                facts,
+                reader,
+                now,
+            };
+            self.mining.page(ui, &view, &mut self.stash);
+        } else {
+            let view = blueprints::View { frame, facts };
+            self.blueprints.page(ui, &view, &mut self.stash);
+        }
+        if let Some(problem) = &self.stash.problem {
+            let at = ui.max_rect().center_bottom();
+            let painter = ui.painter();
+            painter.text(
+                at,
+                egui::Align2::CENTER_BOTTOM,
+                problem,
+                sans(theme::SMALL),
+                AMBER,
+            );
         }
     }
 
@@ -491,6 +595,11 @@ impl App {
     }
 }
 
+/// The time in Unix milliseconds.
+fn unix_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
 /// What the game offered when the session connected.
 fn actions_line(actions: Option<&[sc_telemetry_proto::v1::TriggerableAction]>) -> String {
     match actions {
@@ -504,12 +613,12 @@ fn actions_line(actions: Option<&[sc_telemetry_proto::v1::TriggerableAction]>) -
 }
 
 /// What came of reading the game's log.
-fn log_line(log: &Status, off: bool) -> String {
+fn log_line(log: &Status, off: bool, blueprints: usize) -> String {
     match &log.channel {
         _ if off => "off (--no-game-log)".to_owned(),
         None => "not found".to_owned(),
         Some(channel) => format!(
-            "{channel}: {} gear, {} injury lines",
+            "{channel}: {} gear, {} injury lines, {blueprints} blueprints",
             log.gear_lines, log.injury_lines
         ),
     }
@@ -517,7 +626,7 @@ fn log_line(log: &Status, off: bool) -> String {
 
 /// A key along the top, as the game's screens draw theirs: cyan on a dark key, filled teal when
 /// chosen, with a bright edge when the player chose it rather than AUTO.
-fn soft_key(ui: &mut Ui, text: &str, selected: bool, pinned: bool) -> egui::Response {
+fn soft_key(ui: &mut Ui, text: &str, selected: bool, pinned: bool, least: f32) -> egui::Response {
     let (fill, colour) = if selected { (TEAL, BRIGHT) } else { (ROW, CYAN) };
     let stroke = if pinned {
         Stroke::new(1.5, BRIGHT)
@@ -528,7 +637,7 @@ fn soft_key(ui: &mut Ui, text: &str, selected: bool, pinned: bool) -> egui::Resp
         .fill(fill)
         .stroke(stroke)
         .corner_radius(ROUND)
-        .min_size(egui::vec2(72.0, 36.0));
+        .min_size(egui::vec2(least, 36.0));
     ui.add(button)
 }
 
@@ -556,9 +665,21 @@ impl eframe::App for App {
                 .input(|i| i.pointer.any_down() || i.pointer.any_released());
             self.cockpit.follow(frame);
             let situation = self.watch.follow(frame, Instant::now(), touching);
-            if self.auto {
+            if let Ok(facts) = &self.facts {
+                self.mining.board(frame, facts, &mut self.stash);
+            }
+            if self.auto && !self.typing() {
                 self.page = situation.page();
             }
+        }
+        if self.page != Page::Mining {
+            self.mining.leave();
+        }
+        if self.page != Page::Blueprints {
+            self.blueprints.leave();
+        }
+        while let Some(news) = self.received.as_ref().and_then(Watcher::news) {
+            self.stash.hear(&news.channel, &news.names, &news.files);
         }
         let typing = frame.is_none() && self.asks(&status);
         if let Some(focus) = &mut self.focus {
@@ -618,9 +739,14 @@ impl eframe::App for App {
                         alert::no_new_data(ui, ui.max_rect());
                     }
                 }
+                // These say what they say without the game too.
+                None if matches!(self.page, Page::Mining | Page::Blueprints) => {
+                    self.gathering(ui, &TelemetryStreamResponse::default());
+                }
                 None => self.no_link(ui, &status),
             });
 
+        self.stash.save();
         if missile {
             alert::redden(ui.ctx(), ui.layer_id());
             alert::banner(ui, sign, window);

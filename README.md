@@ -16,7 +16,7 @@ Industries or Cloud Imperium Games.**
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Five pages, picked by the soft keys along the top, keys **1**–**5**, or the **<** and **>** keys
+- Seven pages, picked by the soft keys along the top, keys **1**–**7**, or the **<** and **>** keys
   along the foot (or the arrow keys):
 
   | Key | Page | Shows | Buttons |
@@ -24,6 +24,8 @@ Industries or Cloud Imperium Games.**
   | SHIP | Ship | The whole ship on one screen: speed, height, fuel, shields, hull, power, weapons, travel: see [the ship page](#the-ship-page) | For what you are doing, and a wheel with all the ship's controls |
   | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract | Quantum travel |
   | PLT | On foot | Your body with its injuries, the gear you carry, health, heart rate, oxygen, body temperature, hydration, nutrition, the air around you, zone, crime stat, balance, tracked contract: see [the on-foot page](#the-on-foot-page) | On foot, and the emote wheel |
+  | MINING | Mining | What a rock is from its scan number and what is in it, whether your laser breaks it and which gadget would help, the ores you are after, your hold and the refinery: see [the mining page](#the-mining-page) | Mining |
+  | BLUEPRINTS | Blueprints | Every blueprint, the missions that give it, what it is made of, which you have, and a hunt list that says what to do next: see [the blueprints page](#the-blueprints-page) | |
   | SYS | System | Two tabs. STATUS: game state, shard, connection, and on KDE Plasma [a switch that keeps the game in focus](#keep-the-game-in-focus-kde-plasma). PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
   | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
 
@@ -59,7 +61,7 @@ travel and so on. In AUTO the MFD shows the page and the six or so buttons that 
 | Guns or missile mode, off the ground with the gear up | SHIP | SCM, NAV, coupled, G-safe, gimbal lock, guns |
 | In a turret | SHIP | Gimbal lock, stagger, precision lines, light amplification, ping, lights |
 | Quantum mode or quantum travel | SHIP | SCM, NAV, quantum mode, jump, starmap, lights |
-| Mining mode | SHIP | Laser type, modules 1 to 3, jettison, lights |
+| Mining mode | MINING | Mining mode, ping, laser type, modules 1 to 3, jettison |
 | Salvage mode | SHIP | All heads, left, right, fracture, disintegrate, modifiers |
 | Scanning mode | SHIP | Scan, focus down and up, ping, flight mode, lights |
 | Another seat | SHIP | Doors, door locks, ping, exit seat, landing gear, lights |
@@ -191,6 +193,58 @@ the game writes in its folder. CIG doesn't document that file and changes it bet
 This part was built from other tools' descriptions of the log, and has not been tried on the live game
 yet. `--no-game-log` turns it off.
 
+## The mining page
+
+The game tells apps nothing about rocks, scans, cargo or refineries. So this page works from the number
+on your scanner, from what you type, and from tables of the game's data that players have taken from
+its files (see [where the data comes from](#where-the-game-data-comes-from)). It is for every miner
+from the ATLS GEO to the MOLE, and for mining by hand.
+
+- **What is it**: touch SCAN NUMBER and type the number over the rock, or leave **AUTO-READ** on and
+  start [SC Mining Overlay](https://github.com/SC-Watch/SC-Watch-Mining-Overlay) 0.3.1 or
+  [SC Watch](https://github.com/SC-Watch/sc-watch-tool) 0.5.1 (or later) with its mining overlay on:
+  they read the number off your screen and pass it on. The page then shows the rock, how many there
+  are, what is in it with its share and quality, and where such rocks are. Rocks mined by hand all
+  show 3,000, and those for a ROC or an ATLS GEO 4,000: there you pick from a list.
+- **Can I break it**: type the mass, resistance and instability the game shows for the rock. The page
+  says how much of your laser it takes, what each gadget would change, and what else would do it: a
+  module on a key, more heads on a MOLE, or a second ship. Set your laser and modules once under
+  CHANGE, for each vehicle; the page picks the vehicle you sit in.
+- **What I am after**: your target ores with the numbers to look for, for one rock and for groups. The
+  ores for the blueprints you hunt are there by themselves until you have enough.
+- **Hold and refinery**: the page can't see them, so you fill them in: ADD TO HOLD on a rock, then send
+  the hold to the refinery with the time it takes. The page counts down and says when a job is ready.
+
+**The break sum is an estimate.** The game's own formula isn't known. The page uses the one that
+players' calculators use (laser power needed = mass × 0.2, less what the rock resists), and where
+those differ on how a gadget and a laser add up, it shows the worse answer. It hasn't been checked on
+real rocks: if it is wrong for yours, please say so in
+[Issues](https://github.com/SC-Watch/sc-watch-mfd/issues) with the numbers.
+
+## The blueprints page
+
+- **ALL BLUEPRINTS**: 1,698 of them, by kind or by name. Each shows the missions that give it, for whom
+  and where, with how many others the same mission can give; the materials it takes with the scan number
+  of each ore; how long crafting takes; and what better ore does for it.
+- **HUNT IT** puts one on **MY HUNT**, which says what to do next in amber: run the mission, get the
+  materials, craft it. All it needs is added up beside it, and its ores go to the targets on MINING. Touch
+  a material to type how much you have.
+- **WHAT I HAVE**: the MFD finds "Received Blueprint" in the game's log, also in the older logs the game
+  keeps, back to 1 March 2026. It only knows the notices of the English game. For one it can't find,
+  such as from a log that is gone, touch I HAVE IT.
+
+This was built from other tools' descriptions of the log, and not tried on a log of the live game
+yet. The SYS page's GAME LOG line says how many blueprints it has found.
+
+### Where the game data comes from
+
+The tables of rocks, lasers, gadgets, blueprints and missions are in `game-data.json`, next to the
+program. They are made with [`scripts/game-data.py`](scripts/game-data.py) from
+[StarCitizenWiki/scunpacked-data](https://github.com/StarCitizenWiki/scunpacked-data), data that
+players extract from the game's files, version 5.0.0 (build 13486822). The game changes them with its
+releases, so after a patch some are out of date until the MFD has new ones. The two pages say so when
+the file is missing; everything else works without it.
+
 ## The CFG page
 
 It has the FLIGHT, GUNNERY and HUD tabs of the game's CONFIGURATION screen, with the same names in
@@ -220,7 +274,7 @@ shows while there is no link.
   and the game keeps the keyboard. Your other rules stay as they are.
 - **Off**, it takes the rule out again. Do that before you delete the MFD, or delete the rule in
   System Settings > Window Management > Window Rules.
-- While it is on, the MFD's own keys (**1**–**5**, **A** and so on) do nothing, as the game gets them.
+- While it is on, the MFD's own keys (**1**–**7**, **A** and so on) do nothing, as the game gets them.
   The passphrase box still takes your typing.
 - Use Plasma's **Wayland** session. In an X11 session, or with the MFD made to run through X11, a tap
   reaches the game as a mouse click whenever the game holds the mouse, and no window rule changes that.
@@ -234,8 +288,9 @@ desktops or Windows yet: click the game after you tap the MFD.
   button or a switch, one action for each press. Nothing it reads makes it send an action, in AUTO
   either; it has no macros, timers or saved set-ups, and it never sends a key press or a mouse
   click.
-- It shows only what the game's telemetry gives, and your gear and injuries from its log: no radar
-  contacts, other players, targets, cargo or mining data. The mining and salvage buttons have no state for that reason.
+- It shows only what the game's telemetry gives, your gear, injuries and blueprints from its log, and
+  what you type: no radar contacts, other players or targets, and it can't see your cargo or a rock's
+  mass. The mining and salvage buttons have no state for that reason.
 - It does not run on its own: Star Citizen must be running on the same computer with telemetry
   turned on.
 
@@ -247,18 +302,25 @@ desktops or Windows yet: click the game after you tap the MFD.
 - It reads one value from your game profile, the telemetry passphrase, from
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. It looks for that
   folder where you say (`--game`) and in the usual install places.
-- It reads the newest `<game folder>\<channel>\Game.log`, for the PLT page. From it, it takes only the
-  items the game puts on your own character, and the notices of your injuries, their treatment and your
-  death; it passes over every other line, and lines about other players. What it takes stays in
-  memory until the MFD closes. It never changes, copies or sends the log. Start it with
-  `--no-game-log` and it doesn't open the file.
+- It reads the newest `<game folder>\<channel>\Game.log`, for the PLT and BLUEPRINTS pages. From it, it
+  takes only the items the game puts on your own character, the notices of your injuries, their
+  treatment and your death, and those of blueprints you received; it passes over every other line, and
+  lines about other players. For blueprints it also reads the older logs in `logbackups`, each once.
+  It never changes, copies or sends a log. Start it with `--no-game-log` and it opens none.
+- It keeps what you set on the MINING and BLUEPRINTS pages in one file, `player.json` in
+  `~/.local/share/sc-watch-mfd` (Windows: `%APPDATA%\sc-watch-mfd`): your lasers, targets, hold,
+  refinery jobs and hunts, the names of the blueprints you have, and which logs it has read. Delete it to
+  start afresh.
+- With AUTO-READ, it reads the scan number from `sc-watch/scan.json`, a small file that SC Mining
+  Overlay or SC Watch writes in your session's own folder (`$XDG_RUNTIME_DIR`; Windows: the temporary
+  folder). It doesn't look at the screen itself.
 - For [ship models](#ship-shapes) of yours, it looks at the names of the files in its own folder and in
   `sc-watch-mfd/ships`, or in the folder you gave, and in the folders in them. It reads the model of
   the ship you are in. It never changes or sends any.
-- Apart from those and KDE's window rules (below) it reads no other files, and it never opens or
+- Apart from those, its own `game-data.json` and KDE's window rules (below) it reads no other files, and it never opens or
   looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
-- It saves no history and writes only two things, when you ask for them: the action list with
+- Apart from `player.json` it writes only two things, when you ask for them: the action list with
   `--list-actions`, and one rule in KDE's window rules with KEEP THE GAME IN FOCUS. On KDE it also
   reads those rules, to show whether the switch is on. The PERFORMANCE tab's graphs hold the last two minutes of figures in
   memory only; they are gone when the MFD closes.
@@ -306,11 +368,11 @@ sc-watch-mfd [options]
   --game <folder>        A Star Citizen folder to look in for the passphrase and the log.
                          Repeatable.
   --no-game-log          Don't read the game's Game.log, where the gear and injuries on the
-                         PLT page come from.
+                         PLT page and the blueprints you have come from.
   --ship-models <folder> Your own 3D models of ships (.glb files) for the SHIP page, instead of
                          the MFD's own shapes. The MFD comes with none.
-  --page <name>          Stay on one page: ship, nav, plt, sys, cfg, or perf for the second
-                         tab of sys.
+  --page <name>          Stay on one page: ship, nav, plt, mining, blueprints, sys, cfg, or
+                         perf for the second tab of sys.
   --list-actions         Save the list of actions the game lets apps trigger, then quit.
   --out <file>           Where --list-actions saves it (Markdown, or CSV for a .csv name).
 ```
@@ -318,7 +380,7 @@ sc-watch-mfd [options]
 `--demo` needs no game: it runs CIG's mock telemetry server inside the program with a three-minute
 flight (take-off, a fight, a quantum jump, landing) so you can try the display. The ships, places
 and contract in it are made up, and so are the injuries and who carries what: the demo never reads
-your log.
+your log or your saved list, and saves nothing.
 
 ## List the game's actions
 
@@ -387,7 +449,9 @@ Report problems and ask questions, including about privacy, in this repository's
 
 ## Licence
 
-SC Watch MFD's own code is under the [MIT licence](LICENSE).
+SC Watch MFD's own code is under the [MIT licence](LICENSE). The facts in
+[`game-data.json`](data/game-data.json) are
+[the game's](#where-the-game-data-comes-from), not ours, and not covered by it.
 
 It is built with four crates from CIG's
 [Star Citizen SDK](https://github.com/cig-oss/starcitizen-sdk) (`sc-telemetry-client`,

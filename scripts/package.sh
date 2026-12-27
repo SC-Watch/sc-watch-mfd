@@ -26,6 +26,9 @@ rm -rf dist
 mkdir -p "$out/licenses"
 cp "target/release/sc-watch-mfd$exe" "$out/"
 cp README.md "$out/README.md"
+# Rocks, lasers and blueprints. Not in a folder called data: SC All-In-One keeps one of that name
+# when it removes a module.
+cp data/game-data.json "$out/game-data.json"
 # The licences go with every copy: MIT for this project's own code, CIG's terms
 # for the Star Citizen SDK crates built into it.
 cp LICENSE "$out/LICENSE.txt"

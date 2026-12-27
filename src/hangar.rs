@@ -55,17 +55,7 @@ pub struct Hangar {
 
 /// The usual folder for models, where a player makes it.
 pub fn usual_folder() -> Option<PathBuf> {
-    let set = |name: &str| {
-        std::env::var_os(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let data = if cfg!(windows) {
-        set("APPDATA")
-    } else {
-        set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share")))
-    };
-    Some(data?.join("sc-watch-mfd").join("ships"))
+    Some(crate::stash::folder()?.join("ships"))
 }
 
 /// The folder the program is in, where a player may put models too.

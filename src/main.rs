@@ -7,6 +7,8 @@
 mod actions;
 mod alert;
 mod app;
+mod blueprints;
+mod breaking;
 mod buttons;
 mod cockpit;
 mod config;
@@ -16,6 +18,7 @@ mod deck;
 #[cfg_attr(not(feature = "demo"), allow(dead_code))]
 mod demo;
 mod emotes;
+mod facts;
 mod figure;
 mod focus;
 mod foot;
@@ -25,13 +28,18 @@ mod holo;
 mod hulls;
 mod items;
 mod link;
+mod mining;
 mod model;
 mod pages;
+mod panel;
 mod perf;
 mod profile;
 mod read;
+mod received;
 mod report;
 mod scale;
+mod scan;
+mod stash;
 mod theme;
 mod tiles;
 mod touch;
@@ -57,12 +65,12 @@ Options:
   --game <folder>      A Star Citizen folder (StarCitizen or a channel such as LIVE) to look
                        in for the passphrase and the log. Can be given more than once.
   --no-game-log        Don't read the game's Game.log, where the gear and injuries on the
-                       PLT page come from.
+                       PLT page and the blueprints you received come from.
   --ship-models <folder>
                        Your own 3D models of ships (.glb files) for the SHIP page, instead of
                        the MFD's own shapes. The README says how. The MFD comes with none.
-  --page <name>        Start on a page and stay there: ship, nav, plt, sys, cfg, or perf
-                       for the second tab of sys.
+  --page <name>        Start on a page and stay there: ship, nav, plt, mining, blueprints,
+                       sys, cfg, or perf for the second tab of sys.
                        Without it the MFD picks the page from what you are doing.
   --list-actions       Ask the game which actions apps may trigger, print the list and save
                        it, then quit (no window). It triggers nothing.
@@ -72,7 +80,7 @@ Options:
   -V, --version        Show the version.
 
 The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
-Keys: 1-5 pick a page, the arrow keys step through them, A goes back to automatic.
+Keys: 1-7 pick a page, the arrow keys step through them, A goes back to automatic.
 Everything grows with the window; Ctrl + and Ctrl - adjust the size, Ctrl 0 resets it.
 On KDE Plasma, KEEP THE GAME IN FOCUS on the SYS page lets you tap the MFD while the game keeps
 the keyboard. It adds a window rule to KDE's list; the keys above need it off.
@@ -206,6 +214,8 @@ mod tests {
         let parsed = args(&["--demo-at", "100", "--page", "nav", "--game", "D:/StarCitizen"]).expect("valid");
         assert_eq!(parsed.settings.demo, Some(100.0));
         assert_eq!(parsed.settings.page, Some(pages::Page::Nav));
+        let parsed_page = args(&["--page", "blueprints"]).expect("valid").settings.page;
+        assert_eq!(parsed_page, Some(pages::Page::Blueprints));
         assert_eq!(
             parsed.settings.game_folders,
             vec![PathBuf::from("D:/StarCitizen")]

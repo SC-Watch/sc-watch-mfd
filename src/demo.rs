@@ -18,6 +18,8 @@ use sc_telemetry_proto::v1::{
 };
 
 use crate::gamelog::{Body, Part, Status};
+use crate::scan::Reader;
+use crate::stash::{Job, Stash};
 
 /// Frames a second, as the game sends by default.
 pub const HZ: f64 = 20.0;
@@ -258,6 +260,48 @@ fn actor(t: f64, seated: bool, opens_stream: bool) -> ActorFrame {
             breathable_atmosphere: !in_space,
         }),
     }
+}
+
+/// What a program that reads the scan number would say in the demo.
+pub fn reader() -> Reader {
+    Reader::Reads(3170, "SC Mining Overlay".to_owned())
+}
+
+/// A player's list for the demo, which keeps and changes no real one. `now` is in Unix
+/// milliseconds.
+pub fn stash(now: i64) -> Stash {
+    const MINUTE: i64 = 60_000;
+    let mut stash = Stash::default();
+    stash.set_miner("PROSPECTOR");
+    stash.toggle_target("Quantainium");
+    for blueprint in ["Helix I Mining Laser", "NDB-30 Repeater", "OptiMax"] {
+        stash.toggle_hunt(blueprint);
+    }
+    let received = ["NDB-30 Repeater", "OptiMax", "Sabir"].map(str::to_owned);
+    stash.hear("DEMO", &received, &[]);
+    for (material, amount) in [
+        ("Iron", 0.36),
+        ("Copper", 0.21),
+        ("Titanium", 1.16),
+        ("Gold", 0.4),
+        ("Recycled Material Composite", 0.1),
+    ] {
+        stash.store(material, amount);
+    }
+    for (ore, amount) in [("Quantainium", 6.2), ("Titanium", 3.4), ("Aluminum", 1.8)] {
+        stash.set_hold(ore, amount);
+    }
+    let job = |ores: &[(&str, f64)], began: i64, takes: i64| Job {
+        ores: ores
+            .iter()
+            .map(|(ore, amount)| ((*ore).to_owned(), *amount))
+            .collect(),
+        from: now - began * MINUTE,
+        until: now + (takes - began) * MINUTE,
+    };
+    stash.add_job(job(&[("Stileron", 11.0), ("Gold", 3.4)], 95, 80));
+    stash.add_job(job(&[("Quantainium", 18.5)], 40, 142));
+    stash
 }
 
 /// What the game's log would say in the demo, which never reads a real one.

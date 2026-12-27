@@ -9,6 +9,12 @@ covered by the MIT licence: the Star Citizen Developer Terms and Licence in
 LICENSES/LicenseRef-StarCitizen-Developer-Terms.txt applies to them, and so to any
 build that includes them. They are used unchanged, as dependencies.
 
+game-data.json (data/game-data.json here) holds facts about the game: the names and numbers of
+its rocks, mining lasers, modules, gadgets, blueprints and missions. They come from the game's
+files, copyright Cloud Imperium Games, as extracted by the Star Citizen Wiki's community in
+https://github.com/StarCitizenWiki/scunpacked-data (5.0.0-LIVE.13486822). They are not covered by
+the MIT licence. The MFD reads the file when it starts, and runs without it.
+
 Star Citizen is a trademark of Cloud Imperium Games. This project is unofficial and
 independent. It is neither endorsed nor supported by Roberts Space Industries or
 Cloud Imperium Games.

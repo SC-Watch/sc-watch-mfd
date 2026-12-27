@@ -48,6 +48,7 @@ impl Situation {
         match self {
             Situation::Menu => Page::System,
             Situation::OnFoot => Page::Pilot,
+            Situation::Mining => Page::Mining,
             // It has something for every seat.
             _ => Page::Ship,
         }
@@ -241,6 +242,20 @@ static NAVIGATION: Deck = Deck {
     controls: &[SCM, NAV, QUANTUM_MODE, JUMP, STARMAP],
     wheel: None,
 };
+/// Under the MINING page, in every seat and on foot: what can't be used there is dark.
+static AT_THE_ROCK: Deck = Deck {
+    title: "MINING",
+    controls: &[
+        MINING_MODE,
+        PING,
+        LASER_TYPE,
+        MODULE_1,
+        MODULE_2,
+        MODULE_3,
+        JETTISON,
+    ],
+    wheel: None,
+};
 static ON_FOOT: Deck = Deck {
     title: "ON FOOT",
     controls: &[
@@ -255,7 +270,7 @@ static ON_FOOT: Deck = Deck {
 };
 
 #[cfg(test)]
-pub static DECKS: [&Deck; 12] = [
+pub static DECKS: [&Deck; 13] = [
     &GROUND,
     &LANDING,
     &FLIGHT,
@@ -267,6 +282,7 @@ pub static DECKS: [&Deck; 12] = [
     &SCANNING,
     &CREW,
     &NAVIGATION,
+    &AT_THE_ROCK,
     &ON_FOOT,
 ];
 
@@ -299,7 +315,8 @@ pub fn of(page: Page, situation: Situation) -> Option<&'static Deck> {
         },
         Page::Nav => &NAVIGATION,
         Page::Pilot => &ON_FOOT,
-        Page::System | Page::Performance | Page::Config => return None,
+        Page::Mining => &AT_THE_ROCK,
+        Page::Blueprints | Page::System | Page::Performance | Page::Config => return None,
     })
 }
 
@@ -492,6 +509,7 @@ mod tests {
         assert_eq!(at(80.0).page(), Page::Ship);
         assert_eq!(at(110.0).page(), Page::Ship);
         assert_eq!(Situation::Crew.page(), Page::Ship);
+        assert_eq!(Situation::Mining.page(), Page::Mining);
         assert_eq!(Situation::Menu.page(), Page::System);
     }
 
