@@ -1,6 +1,7 @@
 //! What the player can press: a [`Control`] pairs what the telemetry says of one thing on the
-//! ship with the game's own actions for it. The buttons under the pages ([`crate::deck`]) and the
-//! switches of the CFG page ([`crate::config`]) are all controls.
+//! ship with the game's own actions for it. The buttons under the pages ([`crate::deck`]), what is
+//! on the wheels ([`crate::wheel`]) and the switches of the CFG page ([`crate::config`]) are all
+//! controls.
 //!
 //! CIG's terms: "Send only documented commands that the player deliberately initiates", and a
 //! display's update "must never trigger a gameplay action". So a [`Press`] is made only where the
@@ -435,7 +436,7 @@ impl Desk {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{config, deck, demo, emotes};
+    use crate::{config, controls, deck, demo, emotes};
     use std::sync::mpsc::channel;
 
     /// Every control of the MFD, with those of the CFG page.
@@ -444,7 +445,13 @@ pub mod tests {
             .into_iter()
             .flat_map(config::Tab::controls)
             .chain(deck::DECKS.iter().flat_map(|d| d.controls))
-            .chain(emotes::GROUPS.iter().flat_map(|g| g.emotes))
+            .chain(
+                controls::GROUPS
+                    .iter()
+                    .chain([&controls::MINING, &controls::SALVAGE])
+                    .chain(&emotes::GROUPS)
+                    .flat_map(|g| g.controls),
+            )
     }
 
     pub fn named(name: &str) -> &'static Control {

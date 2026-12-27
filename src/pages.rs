@@ -1,51 +1,36 @@
-//! The MFD's pages: what the game sends, laid out by subject. The buttons under them are in
-//! [`crate::deck`].
+//! The MFD's pages: their names and order, and the plain ones: NAV and SYS. The SHIP page is in
+//! [`crate::cockpit`], PLT in [`crate::foot`], CFG in [`crate::config`], and the buttons under them
+//! in [`crate::deck`].
 
 use eframe::egui::Ui;
 use sc_telemetry_client::TrackedContract;
-use sc_telemetry_proto::v1::{
-    ContractDetails, GameState, TelemetryStreamResponse, VehicleAnnunciator,
-    vehicle_annunciator::AnnunciatorState,
-};
+use sc_telemetry_proto::v1::{ContractDetails, GameState, TelemetryStreamResponse};
 
 use crate::perf::{self, History};
-use crate::read::{self, reading, switch};
-use crate::theme::{self, AMBER, BRIGHT, CYAN, FAINT, GREY, MUTED};
-use crate::widgets::{bar, heading_tape, lamp, line, list_row, pair, readout, section, shield_plot};
+use crate::read::{self, reading};
+use crate::theme::{self, BRIGHT, CYAN, FAINT, MUTED};
+use crate::widgets::{bar, line, pair, readout, section};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
-    Flight,
     Ship,
-    Weapons,
     Nav,
-    /// Drawn by [`crate::foot`].
     Pilot,
     System,
     /// The second tab of SYS.
     Performance,
-    /// The ship's settings, which the player can change. Drawn by [`crate::config`].
+    /// The ship's settings, which the player can change.
     Config,
 }
 
 impl Page {
     /// Those with a key of their own.
-    pub const ALL: [Page; 7] = [
-        Page::Flight,
-        Page::Ship,
-        Page::Weapons,
-        Page::Nav,
-        Page::Pilot,
-        Page::System,
-        Page::Config,
-    ];
+    pub const ALL: [Page; 5] = [Page::Ship, Page::Nav, Page::Pilot, Page::System, Page::Config];
 
     /// The soft-key text.
     pub fn key(self) -> &'static str {
         match self {
-            Page::Flight => "FLT",
             Page::Ship => "SHIP",
-            Page::Weapons => "WPN",
             Page::Nav => "NAV",
             Page::Pilot => "PLT",
             Page::System | Page::Performance => "SYS",
@@ -56,9 +41,7 @@ impl Page {
     /// The name in the title bar along the foot of the screen.
     pub fn title(self) -> &'static str {
         match self {
-            Page::Flight => "FLIGHT",
-            Page::Ship => "SHIP SYSTEMS",
-            Page::Weapons => "WEAPONS",
+            Page::Ship => "SHIP",
             Page::Nav => "NAVIGATION",
             Page::Pilot => "ON FOOT",
             Page::System => "SYSTEM",
@@ -83,8 +66,11 @@ impl Page {
 
     pub fn parse(name: &str) -> Option<Page> {
         let name = name.to_ascii_lowercase();
-        if ["perf", "performance"].contains(&name.as_str()) {
-            return Some(Page::Performance);
+        match name.as_str() {
+            "perf" | "performance" => return Some(Page::Performance),
+            // Pages of their own before SHIP had it all.
+            "flt" | "flight" | "wpn" | "weapons" => return Some(Page::Ship),
+            _ => {}
         }
         Page::ALL.into_iter().find(|p| {
             let long = format!("{p:?}").to_ascii_lowercase();
@@ -105,14 +91,11 @@ pub struct View<'a> {
 
 pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
     match page {
-        Page::Flight => flight(ui, view.frame),
-        Page::Ship => ship(ui, view.frame),
-        Page::Weapons => weapons(ui, view.frame),
         Page::Nav => nav(ui, view.frame, view.contract),
         Page::System => system(ui, view.frame, view.link),
         Page::Performance => perf::page(ui, view.frame, view.perf),
         // The app draws these: they take presses.
-        Page::Pilot | Page::Config => {}
+        Page::Ship | Page::Pilot | Page::Config => {}
     }
 }
 
@@ -136,175 +119,6 @@ fn bars(ui: &mut Ui, frame: &TelemetryStreamResponse, ids: &[&str]) {
     for id in ids {
         bar(ui, width, read::label(id), reading(frame, id).as_ref());
     }
-}
-
-/// On/off boxes of catalog fields, as many per row as fit.
-fn switches(ui: &mut Ui, frame: &TelemetryStreamResponse, ids: &[&str], per_row: usize) {
-    let gap = ui.spacing().item_spacing.x;
-    #[allow(clippy::cast_precision_loss)]
-    let width = (ui.available_width() - gap * (per_row as f32 - 1.0)) / per_row as f32;
-    for row in ids.chunks(per_row) {
-        ui.horizontal(|ui| {
-            for id in row {
-                crate::widgets::switch(ui, width, read::label(id), switch(frame, id));
-            }
-        });
-    }
-}
-
-fn flight(ui: &mut Ui, frame: &TelemetryStreamResponse) {
-    let heading = reading(frame, "heading").and_then(|r| r.number);
-    heading_tape(ui, ui.available_width(), heading);
-    ui.add_space(4.0);
-    ui.columns(3, |c| {
-        let w = c[0].available_width();
-        readout(
-            &mut c[0],
-            w,
-            "SPEED",
-            reading(frame, "speed").as_ref(),
-            theme::BIG,
-        );
-        readouts(&mut c[0], frame, &["vsi", "g_current"], 1, theme::MID);
-        readout(&mut c[1], w, "ALT", reading(frame, "alt").as_ref(), theme::BIG);
-        readouts(&mut c[1], frame, &["radar_alt", "atmo_density"], 1, theme::MID);
-        bars(&mut c[2], frame, &["h2_fuel", "qt_fuel", "boost_reserves"]);
-        readouts(&mut c[2], frame, &["master_mode", "g_max"], 2, theme::BODY);
-    });
-    ui.add_space(4.0);
-    // The rest of the flight computer's settings are on buttons, or on CFG.
-    switches(
-        ui,
-        frame,
-        &[
-            "ifcs_core",
-            "ifcs_stability",
-            "ifcs_wind_comp",
-            "ifcs_prox_assist_landing",
-            "ifcs_command_behaviour",
-        ],
-        5,
-    );
-}
-
-fn annunciators(frame: &TelemetryStreamResponse) -> Option<&VehicleAnnunciator> {
-    frame.vehicle.as_ref()?.state.as_ref()?.annunciators.as_ref()
-}
-
-fn lamps(ui: &mut Ui, frame: &TelemetryStreamResponse, which: &[&str], per_row: usize) {
-    let ann = annunciators(frame);
-    let state = |label: &str| {
-        let a = ann?;
-        let raw = match label {
-            "PWR" => a.pwr,
-            "WPN" => a.wpn,
-            "THR" => a.thr,
-            "SHLD" => a.shld,
-            "COOL" => a.cool,
-            "QDRV" => a.qdrv,
-            "RADR" => a.radr,
-            "PROX" => a.prox,
-            "HIT" => a.hit,
-            "MISL" => a.misl,
-            _ => return None,
-        };
-        AnnunciatorState::try_from(raw).ok()
-    };
-    let gap = ui.spacing().item_spacing.x;
-    #[allow(clippy::cast_precision_loss)]
-    let width = (ui.available_width() - gap * (per_row as f32 - 1.0)) / per_row as f32;
-    for row in which.chunks(per_row) {
-        ui.horizontal(|ui| {
-            for label in row {
-                lamp(ui, width, label, state(label));
-            }
-        });
-    }
-}
-
-fn ship(ui: &mut Ui, frame: &TelemetryStreamResponse) {
-    let name = read::text(frame, "veh_name");
-    let maker = read::text(frame, "veh_manufacturer");
-    let kind = read::text(frame, "veh_type");
-    line(ui, format!("{name}  ·  {maker}  ·  {kind}"), BRIGHT);
-    ui.add_space(4.0);
-    ui.columns(2, |c| {
-        let faces = ["shield_front", "shield_back", "shield_left", "shield_right"]
-            .map(|id| reading(frame, id).and_then(|r| r.fraction));
-        let side = c[0].available_width().min(190.0);
-        c[0].vertical_centered(|ui| shield_plot(ui, side, faces));
-        bars(&mut c[0], frame, &["shields", "hull"]);
-        section(&mut c[1], "POWER");
-        switches(
-            &mut c[1],
-            frame,
-            &[
-                "pwr_shield_emitters",
-                "pwr_coolers",
-                "pwr_life_support",
-                "pwr_gravity_gen",
-                "pwr_sensors",
-            ],
-            3,
-        );
-        section(&mut c[1], "ANNUNCIATORS");
-        lamps(
-            &mut c[1],
-            frame,
-            &[
-                "PWR", "WPN", "THR", "SHLD", "COOL", "QDRV", "RADR", "PROX", "HIT", "MISL",
-            ],
-            5,
-        );
-    });
-}
-
-fn weapons(ui: &mut Ui, frame: &TelemetryStreamResponse) {
-    ui.columns(2, |c| {
-        readouts(
-            &mut c[0],
-            frame,
-            &["master_mode", "master_spooled"],
-            2,
-            theme::MID,
-        );
-        readouts(&mut c[0], frame, &["wpn_preset_name"], 1, theme::MID);
-        readouts(
-            &mut c[0],
-            frame,
-            &["wpn_ready_count", "wpn_total_count"],
-            2,
-            theme::MID,
-        );
-        readouts(&mut c[0], frame, &["wpn_decoys", "wpn_noise"], 2, theme::BIG);
-        section(&mut c[1], "WEAPONS");
-        let list = frame
-            .weapons
-            .as_ref()
-            .map(|w| w.weapons.as_slice())
-            .unwrap_or_default();
-        if list.is_empty() {
-            line(&mut c[1], "No weapons", FAINT);
-        }
-        let width = c[1].available_width();
-        for weapon in list.iter().take(10) {
-            let (state, colour) = match (weapon.is_powered, weapon.ready_to_fire) {
-                (true, true) => ("READY", CYAN),
-                (true, false) => ("CHARGING", AMBER),
-                (false, _) => ("OFF", GREY),
-            };
-            list_row(
-                &mut c[1],
-                width,
-                weapon.contained_in_preset,
-                &weapon.name,
-                state,
-                colour,
-            );
-        }
-    });
-    section(ui, "WARNINGS");
-    lamps(ui, frame, &["WPN", "MISL", "HIT", "SHLD", "RADR"], 5);
 }
 
 fn nav(ui: &mut Ui, frame: &TelemetryStreamResponse, contract: Option<&TrackedContract>) {
@@ -437,8 +251,9 @@ mod tests {
     #[test]
     fn page_names_parse() {
         assert_eq!(Page::parse("nav"), Some(Page::Nav));
-        assert_eq!(Page::parse("FLT"), Some(Page::Flight));
-        assert_eq!(Page::parse("weapons"), Some(Page::Weapons));
+        assert_eq!(Page::parse("SHIP"), Some(Page::Ship));
+        assert_eq!(Page::parse("flt"), Some(Page::Ship));
+        assert_eq!(Page::parse("weapons"), Some(Page::Ship));
         assert_eq!(Page::parse("perf"), Some(Page::Performance));
         assert_eq!(Page::parse("performance"), Some(Page::Performance));
         assert_eq!(Page::parse("cfg"), Some(Page::Config));
@@ -448,9 +263,9 @@ mod tests {
 
     #[test]
     fn the_title_keys_step_round_the_pages() {
-        assert_eq!(Page::Flight.step(1), Page::Ship);
-        assert_eq!(Page::Flight.step(-1), Page::Config);
-        assert_eq!(Page::Config.step(1), Page::Flight);
+        assert_eq!(Page::Ship.step(1), Page::Nav);
+        assert_eq!(Page::Ship.step(-1), Page::Config);
+        assert_eq!(Page::Config.step(1), Page::Ship);
         assert_eq!(Page::Performance.step(1), Page::Config);
     }
 

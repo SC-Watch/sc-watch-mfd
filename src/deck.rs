@@ -4,21 +4,23 @@
 //!
 //! The buttons change under the player's hand, so a change waits until the new situation has
 //! lasted a second and no finger is down, and the new buttons take no press for half a second.
-//! What is on several decks keeps its place: LIGHTS at the end of the first row, LANDING GEAR in
-//! the middle of the second.
+//! What is on several decks keeps its place: LANDING GEAR in the fifth, LIGHTS in the sixth.
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Id, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{Rect, Sense, Ui, pos2, vec2};
 use sc_telemetry_proto::v1::{
     ActorCrewRole, ActorLocomotionState, ActorOperatorMode, GameState, QuantumTravelState,
-    TelemetryStreamResponse, VehicleMasterMode, VehicleType,
+    TelemetryStreamResponse, VehicleType,
 };
 
-use crate::control::{Control, Desk, Game, HOLD, Hold, Press, Reading, Reads, ship};
+use crate::buttons::{Hand, Touch, look};
+use crate::control::{Control, Desk, Game, Press, Reading, Reads, ship as vehicle};
+#[allow(clippy::wildcard_imports)]
+use crate::controls::*;
 use crate::emotes;
 use crate::pages::Page;
-use crate::theme::{AMBER, DIM, GREY, MUTED, ON};
+use crate::theme::{AMBER, DIM, MUTED, ON};
 use crate::widgets::{DeckKey, Row, deck_key, section_with_note};
 
 /// What the player is doing.
@@ -46,15 +48,8 @@ impl Situation {
         match self {
             Situation::Menu => Page::System,
             Situation::OnFoot => Page::Pilot,
-            Situation::Crew => Page::Ship,
-            Situation::Turret | Situation::Combat => Page::Weapons,
-            Situation::Quantum => Page::Nav,
-            Situation::Mining
-            | Situation::Salvage
-            | Situation::Ground
-            | Situation::Landing
-            | Situation::Scanning
-            | Situation::Flight => Page::Flight,
+            // It has something for every seat.
+            _ => Page::Ship,
         }
     }
 
@@ -73,7 +68,7 @@ impl Situation {
             return Situation::Menu;
         }
         let seated = ActorLocomotionState::try_from(actor.locomotion) == Ok(ActorLocomotionState::Seated);
-        let (true, Some(ship)) = (seated, ship(frame)) else {
+        let (true, Some(ship)) = (seated, vehicle(frame)) else {
             return Situation::OnFoot;
         };
         let mode = actor
@@ -184,311 +179,70 @@ impl Watch {
     }
 }
 
-// Ship.
-const LIGHTS: Control = Control::switch("LIGHTS", Reads::Field("lights"), "v_lights_on", "v_lights_off");
-const GEAR: Control = Control::switch(
-    "LANDING GEAR",
-    Reads::Gear,
-    "v_deploy_landing_system",
-    "v_retract_landing_system",
-)
-.words("DOWN", "UP");
-const VTOL: Control = Control::switch("VTOL", Reads::Vtol, "v_vtol_on", "v_vtol_off");
-const TRANSFORM: Control = Control::switch(
-    "TRANSFORM",
-    Reads::Transform,
-    "v_transform_deploy",
-    "v_transform_retract",
-)
-.words("OUT", "IN");
-const DOORS: Control = Control::switch("DOORS", Reads::Doors, "v_open_all_doors", "v_close_all_doors")
-    .words("OPEN", "CLOSED")
-    .hold(Hold::FlyingOn);
-const LOCKS: Control = Control::switch(
-    "DOOR LOCKS",
-    Reads::Locks,
-    "v_lock_all_doors",
-    "v_unlock_all_doors",
-)
-.words("LOCKED", "UNLOCKED");
-const FLIGHT_READY: Control = Control::key("FLIGHT READY", "v_flightready");
-const EXIT_SEAT: Control = Control::key("EXIT SEAT", "v_emergency_exit").hold(Hold::Flying);
-
-// Power.
-const POWER: Control = Control::switch(
-    "POWER",
-    Reads::Field("pwr_plants"),
-    "v_power_set_on",
-    "v_power_set_off",
-)
-.hold(Hold::FlyingOff);
-const ENGINES: Control = Control::switch(
-    "ENGINES",
-    Reads::Field("pwr_engines"),
-    "v_power_set_thrusters_on",
-    "v_power_set_thrusters_off",
-)
-.hold(Hold::FlyingOff);
-const WEAPONS: Control = Control::switch(
-    "WEAPONS",
-    Reads::Field("pwr_weapons"),
-    "v_power_set_weapons_on",
-    "v_power_set_weapons_off",
-)
-.hold(Hold::FlyingOff);
-const SHIELDS: Control = Control::switch(
-    "SHIELDS",
-    Reads::Field("pwr_shields"),
-    "v_power_set_shields_on",
-    "v_power_set_shields_off",
-)
-.hold(Hold::FlyingOff);
-
-// Calls.
-const CALL_ATC: Control = Control::key("CALL ATC", "v_atc_request");
-const LOADING_AREA: Control = Control::key("LOADING AREA", "v_atc_loading_area_request");
-const DOCKING: Control = Control::key("DOCKING", "v_toggle_docking_request");
-
-// Flight. SCM would drop the ship out of a jump.
-const SCM: Control = Control::key("SCM", "v_master_mode_set_scm")
-    .reading(Reads::Master(VehicleMasterMode::Scm))
-    .hold(Hold::Travelling);
-const NAV: Control =
-    Control::key("NAV", "v_master_mode_set_nav").reading(Reads::Master(VehicleMasterMode::Navigation));
-const COUPLED: Control = Control::switch(
-    "COUPLED",
-    Reads::Field("ifcs_coupled"),
-    "v_ifcs_vector_decoupling_off",
-    "v_ifcs_vector_decoupling_on",
-);
-const CRUISE: Control = Control::switch(
-    "CRUISE",
-    Reads::Field("ifcs_cruise"),
-    "v_ifcs_throttle_swap_mode",
-    "v_ifcs_throttle_swap_mode",
-);
-const LIMITER: Control = Control::switch(
-    "SPEED LIMITER",
-    Reads::Field("ifcs_speed_limiter"),
-    "v_ifcs_speed_limiter_on",
-    "v_ifcs_speed_limiter_off",
-);
-const PROXIMITY: Control = Control::switch(
-    "PROX ASSIST",
-    Reads::Field("ifcs_prox_assist"),
-    "v_ifcs_proximity_assist_on",
-    "v_ifcs_proximity_assist_off",
-);
-const G_SAFE: Control = Control::switch(
-    "G-SAFE",
-    Reads::Field("ifcs_g_safe"),
-    "v_ifcs_gsafe_on",
-    "v_ifcs_gsafe_off",
-);
-const ESP: Control = Control::switch(
-    "ESP",
-    Reads::Field("ifcs_esp"),
-    "v_ifcs_toggle_esp",
-    "v_ifcs_toggle_esp",
-);
-
-// Weapons.
-const GIMBALS: Control = Control::switch(
-    "GIMBAL LOCK",
-    Reads::Field("wpn_gimbal"),
-    "v_weapon_gimbals_state_set_locked",
-    "v_weapon_gimbals_state_set_unlocked",
-);
-const STAGGER: Control = Control::switch(
-    "STAGGER",
-    Reads::Field("wpn_stagger"),
-    "v_weapon_staggered_fire_on",
-    "v_weapon_staggered_fire_off",
-);
-const PRECISION: Control = Control::switch(
-    "PRECISION",
-    Reads::Field("wpn_prec_lines"),
-    "v_weapon_pip_prec_line_on",
-    "v_weapon_pip_prec_line_off",
-);
-const LIGHT_AMP: Control = Control::switch(
-    "LIGHT AMP",
-    Reads::Field("light_amp"),
-    "v_light_amplification_on",
-    "v_light_amplification_off",
-);
-
-// Modes.
-const GUNS: Control =
-    Control::key("GUNS", "v_set_guns_mode").reading(Reads::Operator(ActorOperatorMode::Combat));
-const FLIGHT_MODE: Control =
-    Control::key("FLIGHT MODE", "v_set_flight_mode").reading(Reads::Operator(ActorOperatorMode::Flight));
-const SCAN_MODE: Control =
-    Control::key("SCAN MODE", "v_set_scan_mode").reading(Reads::Operator(ActorOperatorMode::Scanning));
-const MINING_MODE: Control =
-    Control::key("MINING MODE", "v_set_mining_mode").reading(Reads::Operator(ActorOperatorMode::Mining));
-const SALVAGE_MODE: Control =
-    Control::key("SALVAGE MODE", "v_set_salvage_mode").reading(Reads::Operator(ActorOperatorMode::Salvage));
-const QUANTUM_MODE: Control = Control::key("QUANTUM MODE", "v_set_quantum_mode")
-    .reading(Reads::Operator(ActorOperatorMode::QuantumNavigation));
-const JUMP: Control = Control::key("JUMP", "v_toggle_qdrive_engagement")
-    .reading(Reads::Travel)
-    .words("ENGAGED", "")
-    .hold(Hold::Travelling);
-const PING: Control = Control::key("PING", "v_invoke_ping");
-const STARMAP: Control = Control::key("STARMAP", "v_starmap");
-
 /// What the player pressed under a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tap {
     Press(Press),
-    /// The key that opens and closes the emote wheel. It sends nothing.
-    Emotes,
+    /// The key that opens and closes the page's wheel. It sends nothing.
+    Wheel,
 }
 
-/// A page's buttons.
+/// A page's buttons, in one row.
 pub struct Deck {
     pub title: &'static str,
-    per_row: usize,
     pub controls: &'static [Control],
+    /// The key at the end that opens the page's wheel.
+    wheel: Option<&'static str>,
 }
 
-const SHIP: Deck = Deck {
-    title: "SHIP CONTROLS",
-    per_row: 5,
-    controls: &[
-        POWER, ENGINES, WEAPONS, SHIELDS, LIGHTS, //
-        DOORS, LOCKS, GEAR, VTOL, TRANSFORM,
+/// The buttons of the SHIP page: six, and the key for all the others.
+const fn ship(title: &'static str, controls: &'static [Control]) -> Deck {
+    Deck {
+        title,
+        controls,
+        wheel: Some("ALL CONTROLS"),
+    }
+}
+
+static GROUND: Deck = ship(
+    "ON THE GROUND",
+    &[FLIGHT_READY, DOORS, LOCKS, CALL_ATC, GEAR, LIGHTS],
+);
+static LANDING: Deck = ship(
+    "TAKE-OFF AND LANDING",
+    &[LIMITER, PROXIMITY, CALL_ATC, VTOL, GEAR, LIGHTS],
+);
+static FLIGHT: Deck = ship("FLYING", &[SCM, NAV, COUPLED, CRUISE, GEAR, LIGHTS]);
+static COMBAT: Deck = ship("COMBAT", &[SCM, NAV, COUPLED, G_SAFE, GIMBALS, GUNS]);
+static TURRET: Deck = ship("TURRET", &[GIMBALS, STAGGER, PRECISION, LIGHT_AMP, PING, LIGHTS]);
+static QUANTUM: Deck = ship("QUANTUM TRAVEL", &[SCM, NAV, QUANTUM_MODE, JUMP, STARMAP, LIGHTS]);
+static MINING: Deck = ship(
+    "MINING",
+    &[LASER_TYPE, MODULE_1, MODULE_2, MODULE_3, JETTISON, LIGHTS],
+);
+static SALVAGE: Deck = ship(
+    "SALVAGE",
+    &[
+        ALL_HEADS,
+        LEFT_HEAD,
+        RIGHT_HEAD,
+        FRACTURE,
+        DISINTEGRATE,
+        MODIFIERS,
     ],
-};
-const GROUND: Deck = Deck {
-    title: "ON THE GROUND",
-    per_row: 5,
-    controls: &[
-        FLIGHT_READY,
-        ENGINES,
-        DOORS,
-        LOCKS,
-        LIGHTS, //
-        CALL_ATC,
-        VTOL,
-        GEAR,
-        LOADING_AREA,
-        EXIT_SEAT,
-    ],
-};
-const LANDING: Deck = Deck {
-    title: "TAKE-OFF AND LANDING",
-    per_row: 5,
-    controls: &[
-        LIMITER,
-        PROXIMITY,
-        COUPLED,
-        DOCKING,
-        LIGHTS, //
-        CALL_ATC,
-        VTOL,
-        GEAR,
-        LOADING_AREA,
-        TRANSFORM,
-    ],
-};
-const FLIGHT: Deck = Deck {
-    title: "FLYING",
-    per_row: 5,
-    controls: &[
-        SCM,
-        NAV,
-        COUPLED,
-        CRUISE,
-        LIGHTS, //
-        CALL_ATC,
-        QUANTUM_MODE,
-        GEAR,
-        LIMITER,
-        PING,
-    ],
-};
-const COMBAT: Deck = Deck {
-    title: "COMBAT",
-    per_row: 5,
-    controls: &[
-        SCM, NAV, COUPLED, G_SAFE, LIGHTS, //
-        GUNS, ESP, GIMBALS, STAGGER, PING,
-    ],
-};
-const TURRET: Deck = Deck {
-    title: "TURRET",
-    per_row: 5,
-    controls: &[
-        GIMBALS,
-        STAGGER,
-        PRECISION,
-        LIGHT_AMP,
-        LIGHTS, //
-        Control::key("TURRET 1", "v_enter_remote_turret_1"),
-        Control::key("TURRET 2", "v_enter_remote_turret_2"),
-        Control::key("TURRET 3", "v_enter_remote_turret_3"),
-        PING,
-        EXIT_SEAT,
-    ],
-};
-const QUANTUM: Deck = Deck {
-    title: "QUANTUM TRAVEL",
-    per_row: 5,
+);
+static SCANNING: Deck = ship(
+    "SCANNING",
+    &[SCAN, FOCUS_LESS, FOCUS_MORE, PING, FLIGHT_MODE, LIGHTS],
+);
+static CREW: Deck = ship("ON BOARD", &[DOORS, LOCKS, PING, EXIT_SEAT, GEAR, LIGHTS]);
+static NAVIGATION: Deck = Deck {
+    title: "NAVIGATION",
     controls: &[SCM, NAV, QUANTUM_MODE, JUMP, STARMAP],
+    wheel: None,
 };
-const MINING: Deck = Deck {
-    title: "MINING",
-    per_row: 5,
-    controls: &[
-        Control::key("LASER TYPE", "v_toggle_mining_laser_type"),
-        Control::key("MODULE 1", "v_mining_use_consumable1"),
-        Control::key("MODULE 2", "v_mining_use_consumable2"),
-        Control::key("MODULE 3", "v_mining_use_consumable3"),
-        LIGHTS, //
-        Control::key("MODIFIER", "v_mining_use_permanent_modifier"),
-        SCAN_MODE,
-        FLIGHT_MODE,
-        PING,
-        Control::key("JETTISON", "v_jettison_volatile_cargo").hold(Hold::Always),
-    ],
-};
-const SALVAGE: Deck = Deck {
-    title: "SALVAGE",
-    per_row: 5,
-    controls: &[
-        Control::key("ALL HEADS", "v_salvage_focus_all_heads"),
-        Control::key("LEFT HEAD", "v_salvage_focus_left"),
-        Control::key("RIGHT HEAD", "v_salvage_focus_right"),
-        Control::key("FRACTURE", "v_salvage_focus_fracture"),
-        Control::key("DISINTEGRATE", "v_salvage_focus_disintegrate"),
-        Control::key("SPACING −", "v_salvage_decrease_beam_spacing"),
-        Control::key("SPACING +", "v_salvage_increase_beam_spacing"),
-        Control::key("SPACING AXIS", "v_salvage_toggle_beam_spacing_axis"),
-        Control::key("MODIFIERS", "v_salvage_cycle_modifiers_focused"),
-        Control::key("GIMBAL", "v_salvage_toggle_gimbal_mode"),
-    ],
-};
-const SCANNING: Deck = Deck {
-    title: "SCANNING",
-    per_row: 5,
-    controls: &[
-        Control::key("SCAN", "v_scanning_trigger_scan"),
-        Control::key("FOCUS −", "v_dec_scan_focus_level"),
-        Control::key("FOCUS +", "v_inc_scan_focus_level"),
-        PING,
-        LIGHTS, //
-        FLIGHT_MODE,
-        GUNS,
-        MINING_MODE,
-        SALVAGE_MODE,
-        QUANTUM_MODE,
-    ],
-};
-const ON_FOOT: Deck = Deck {
+static ON_FOOT: Deck = Deck {
     title: "ON FOOT",
-    per_row: 7,
     controls: &[
         Control::key("FLASHLIGHT", "toggle_flashlight"),
         Control::key("HELMET", "toggleEquipHelmet"),
@@ -497,51 +251,53 @@ const ON_FOOT: Deck = Deck {
         Control::key("MOBIGLAS", "mobiglas"),
         STARMAP,
     ],
+    wheel: Some("EMOTES"),
 };
 
 #[cfg(test)]
-pub const DECKS: [&Deck; 11] = [
-    &SHIP, &GROUND, &LANDING, &FLIGHT, &COMBAT, &TURRET, &QUANTUM, &MINING, &SALVAGE, &SCANNING, &ON_FOOT,
+pub static DECKS: [&Deck; 12] = [
+    &GROUND,
+    &LANDING,
+    &FLIGHT,
+    &COMBAT,
+    &TURRET,
+    &QUANTUM,
+    &MINING,
+    &SALVAGE,
+    &SCANNING,
+    &CREW,
+    &NAVIGATION,
+    &ON_FOOT,
 ];
 
 impl Deck {
-    /// Whether the EMOTES key is at its end.
-    fn has_emotes(&self) -> bool {
-        self.title == ON_FOOT.title
-    }
-
     fn keys(&self) -> usize {
-        self.controls.len() + usize::from(self.has_emotes())
+        self.controls.len() + usize::from(self.wheel.is_some())
     }
 
-    /// Tall enough for a finger, and taller where the page leaves the room. The page over the
-    /// on-foot buttons makes use of all it gets.
-    fn key_height(&self, room: f32) -> f32 {
-        /// What the instruments of the tallest page take.
-        const INSTRUMENTS: f32 = 293.0;
-        let tallest = if self.has_emotes() { 58.0 } else { 74.0 };
-        ((room - INSTRUMENTS - HEAD) / 2.0 - GAP)
-            .floor()
-            .clamp(48.0, tallest)
+    /// Tall enough for a finger. The pages over them make use of all the room they get.
+    fn key_height(room: f32) -> f32 {
+        (room * 0.122).floor().clamp(48.0, 60.0)
     }
 }
 
-/// The buttons under a page. FLT follows what the player is doing even when they chose the page;
+/// The buttons under a page. SHIP follows what the player is doing even when they chose the page;
 /// the others have their own.
 pub fn of(page: Page, situation: Situation) -> Option<&'static Deck> {
     Some(match page {
-        Page::Flight => match situation {
-            Situation::Ground => &GROUND,
+        Page::Ship => match situation {
+            Situation::Ground | Situation::OnFoot | Situation::Menu => &GROUND,
             Situation::Landing => &LANDING,
+            Situation::Flight => &FLIGHT,
+            Situation::Combat => &COMBAT,
+            Situation::Turret => &TURRET,
+            Situation::Quantum => &QUANTUM,
             Situation::Mining => &MINING,
             Situation::Salvage => &SALVAGE,
             Situation::Scanning => &SCANNING,
-            _ => &FLIGHT,
+            Situation::Crew => &CREW,
         },
-        Page::Weapons if situation == Situation::Turret => &TURRET,
-        Page::Weapons => &COMBAT,
-        Page::Ship => &SHIP,
-        Page::Nav => &QUANTUM,
+        Page::Nav => &NAVIGATION,
         Page::Pilot => &ON_FOOT,
         Page::System | Page::Performance | Page::Config => return None,
     })
@@ -552,34 +308,23 @@ const HEAD: f32 = 19.0;
 
 /// How long buttons that just appeared take no press: a finger may be on its way to what was
 /// there before.
-const SETTLES: Duration = Duration::from_millis(400);
-
-/// The button a finger is holding down.
-struct Held {
-    id: Id,
-    since: Instant,
-    /// Held long enough, and sent. Lifting the finger is not another press.
-    done: bool,
-}
+pub const SETTLES: Duration = Duration::from_millis(400);
 
 /// Draws the buttons and takes the presses.
 #[derive(Default)]
 pub struct Keys {
     /// The deck last drawn, and since when.
     shown: Option<(&'static str, Instant)>,
-    held: Option<Held>,
 }
 
 impl Keys {
     /// The height the buttons take of a page `room` high.
-    pub fn height(deck: &Deck, room: f32) -> f32 {
-        #[allow(clippy::cast_precision_loss)]
-        let rows = deck.keys().div_ceil(deck.per_row) as f32;
-        HEAD + rows * (deck.key_height(room) + GAP)
+    pub fn height(room: f32) -> f32 {
+        HEAD + Deck::key_height(room) + GAP
     }
 
-    /// Draws a deck, as [`Keys::height`] high. `emotes` says whether the emote wheel is open.
-    /// Returns what the player pressed, if anything.
+    /// Draws a deck, as [`Keys::height`] high. `open` says whether the page's wheel is. Returns
+    /// what the player pressed, if anything.
     #[allow(clippy::too_many_arguments)]
     pub fn page(
         &mut self,
@@ -588,7 +333,8 @@ impl Keys {
         room: f32,
         game: &Game<'_>,
         desk: &mut Desk,
-        emotes: bool,
+        hand: &mut Hand,
+        open: bool,
         now: Instant,
     ) -> Option<Tap> {
         let note = if let Some(note) = desk.note(now) {
@@ -601,10 +347,10 @@ impl Keys {
         ui.spacing_mut().item_spacing.y = 0.0;
         section_with_note(ui, deck.title, note);
         #[allow(clippy::cast_precision_loss)]
-        let per_row = deck.per_row as f32;
+        let count = deck.keys() as f32;
         let size = vec2(
-            (ui.available_width() - GAP * (per_row - 1.0)) / per_row,
-            deck.key_height(room),
+            (ui.available_width() - GAP * (count - 1.0)) / count,
+            Deck::key_height(room),
         );
         let since = match self.shown {
             Some((title, since)) if title == deck.title => since,
@@ -614,104 +360,48 @@ impl Keys {
             }
         };
         let settled = now.saturating_duration_since(since) >= SETTLES;
+        let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y + GAP), Sense::hover());
+        let mut at = pos2(strip.left(), strip.top() + GAP);
+        let mut place = || {
+            let rect = Rect::from_min_size(at, size);
+            at.x += size.x + GAP;
+            rect
+        };
         let mut pressed = None;
-        for row in deck.controls.chunks(deck.per_row) {
-            let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), size.y + GAP), Sense::hover());
-            let mut x = strip.left();
-            for control in row {
-                let rect = Rect::from_min_size(pos2(x, strip.top() + GAP), size);
-                x += size.x + GAP;
-                // The deck is part of the id: a press begun on one deck can't end on another.
-                let id = ui.scope_id().with((deck.title, control.name));
-                let row = desk.row(game, control);
-                pressed = self
-                    .key(ui, rect, id, control, row, settled, game, desk, now)
-                    .map(Tap::Press)
-                    .or(pressed);
-            }
-            if deck.has_emotes() {
-                let rect = Rect::from_min_size(pos2(x, strip.top() + GAP), size);
-                pressed = emotes_key(ui, rect, emotes, settled, game).or(pressed);
+        for control in deck.controls {
+            // The deck is part of the id: a press begun on one deck can't end on another.
+            let id = ui.scope_id().with((deck.title, control.name));
+            let rect = place();
+            let row = desk.row(game, control);
+            let press = match row {
+                Row::Ready(on) => Some(control.press(on)),
+                _ => None,
+            };
+            let takes_holding = press.is_some_and(|p| game.takes_holding(&p));
+            let mut look = look(control, row, game);
+            look.ready = settled && press.is_some();
+            look.takes_holding = takes_holding;
+            look.held = hand.progress(id, now);
+            let response = deck_key(ui, rect, id, &look);
+            let touch = Touch::of(ui, rect, &response);
+            if let Some(press) = press {
+                let press = hand.press(ui.ctx(), id, press, takes_holding, touch, desk, now);
+                pressed = press.map(Tap::Press).or(pressed);
             }
         }
-        if !ui.ctx().input(|i| i.pointer.any_down()) {
-            self.held = None;
+        if let Some(label) = deck.wheel {
+            pressed = wheel_key(ui, place(), label, open, settled, game).or(pressed);
         }
         pressed
     }
-
-    /// Draws one button and takes a press of it.
-    #[allow(clippy::too_many_arguments)]
-    fn key(
-        &mut self,
-        ui: &Ui,
-        rect: Rect,
-        id: Id,
-        control: &'static Control,
-        row: Row,
-        settled: bool,
-        game: &Game<'_>,
-        desk: &mut Desk,
-        now: Instant,
-    ) -> Option<Press> {
-        let press = match row {
-            Row::Ready(on) => Some(control.press(on)),
-            _ => None,
-        };
-        let takes_holding = press.is_some_and(|p| game.takes_holding(&p));
-        let held = self.held.as_ref().filter(|h| h.id == id && !h.done);
-        let mut look = look(control, row, game);
-        look.ready = settled && press.is_some();
-        look.takes_holding = takes_holding;
-        look.held = held.map_or(0.0, |h| {
-            (now.saturating_duration_since(h.since).as_secs_f32() / HOLD.as_secs_f32()).min(1.0)
-        });
-        let response = deck_key(ui, rect, id, &look);
-        let press = press?;
-        let sent = self.held.as_ref().is_some_and(|h| h.id == id && h.done);
-        if sent {
-            return None;
-        }
-        if response.clicked() {
-            if takes_holding {
-                desk.tell(format!("Hold {} for a second.", control.name), now);
-                return None;
-            }
-            return Some(press);
-        }
-        if !takes_holding {
-            return None;
-        }
-        let on_it = ui.ctx().input(|i| {
-            i.pointer.primary_down() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
-        });
-        match &mut self.held {
-            Some(held) if held.id == id => {
-                if !on_it {
-                    self.held = None;
-                } else if now.saturating_duration_since(held.since) >= HOLD {
-                    held.done = true;
-                    return Some(press);
-                }
-                ui.ctx().request_repaint();
-            }
-            _ if on_it && response.is_pointer_button_down_on() => {
-                self.held = Some(Held {
-                    id,
-                    since: now,
-                    done: false,
-                });
-            }
-            _ => {}
-        }
-        None
-    }
 }
 
-/// The key that opens and closes the emote wheel.
-fn emotes_key(ui: &Ui, rect: Rect, open: bool, settled: bool, game: &Game<'_>) -> Option<Tap> {
-    // An open wheel can always be closed.
-    let usable = open || (emotes::offered(game) && !game.stale);
+/// The key that opens and closes a page's wheel.
+fn wheel_key(ui: &Ui, rect: Rect, label: &str, open: bool, settled: bool, game: &Game<'_>) -> Option<Tap> {
+    // The emotes are nothing without the game's leave. The ship's wheel still shows how all is
+    // set. An open wheel can always be closed.
+    let emotes = label == "EMOTES";
+    let usable = open || !emotes || (emotes::offered(game) && !game.stale);
     let word = if open {
         "OPEN"
     } else if usable || game.actions_off() {
@@ -722,42 +412,18 @@ fn emotes_key(ui: &Ui, rect: Rect, open: bool, settled: bool, game: &Game<'_>) -
         "NOT OFFERED"
     };
     let look = DeckKey {
-        label: "EMOTES",
+        label,
         word,
         colour: if open { ON } else { DIM },
         lamp: open,
         usable,
+        opens: true,
         ready: settled && usable,
         takes_holding: false,
         held: 0.0,
     };
-    let id = ui.scope_id().with("emotes key");
-    deck_key(ui, rect, id, &look).clicked().then_some(Tap::Emotes)
-}
-
-/// What a button says of its control.
-fn look<'a>(control: &'a Control, row: Row, game: &Game<'_>) -> DeckKey<'a> {
-    let (on, off) = control.words;
-    let reading = control.reads.read(game.frame);
-    let (word, colour) = match (row, reading) {
-        (Row::Waiting(_), _) => ("SENT", AMBER),
-        (_, Some(Reading::Moving(_))) if matches!(control.reads, Reads::Master(_)) => ("SPOOLING", AMBER),
-        (_, Some(Reading::Moving(_))) => ("MOVING", AMBER),
-        (_, Some(Reading::On)) => (on, ON),
-        (_, Some(Reading::Off)) => (off, GREY),
-        (Row::Locked(_, why), _) if !game.actions_off() => (why, DIM),
-        _ => ("", DIM),
-    };
-    DeckKey {
-        label: control.name,
-        word,
-        colour,
-        lamp: reading.is_some_and(|r| r != Reading::NotFitted),
-        usable: !matches!(row, Row::Locked(..)),
-        ready: false,
-        takes_holding: false,
-        held: 0.0,
-    }
+    let id = ui.scope_id().with((label, "key"));
+    deck_key(ui, rect, id, &look).clicked().then_some(Tap::Wheel)
 }
 
 #[cfg(test)]
@@ -822,15 +488,15 @@ mod tests {
     #[test]
     fn auto_opens_the_page_that_fits() {
         assert_eq!(at(2.0).page(), Page::Pilot);
-        assert_eq!(at(12.0).page(), Page::Flight);
-        assert_eq!(at(80.0).page(), Page::Weapons);
-        assert_eq!(at(110.0).page(), Page::Nav);
+        assert_eq!(at(12.0).page(), Page::Ship);
+        assert_eq!(at(80.0).page(), Page::Ship);
+        assert_eq!(at(110.0).page(), Page::Ship);
         assert_eq!(Situation::Crew.page(), Page::Ship);
         assert_eq!(Situation::Menu.page(), Page::System);
     }
 
     #[test]
-    fn guns_mode_opens_weapons_only_off_the_ground_with_the_gear_up() {
+    fn guns_mode_is_a_fight_only_off_the_ground_with_the_gear_up() {
         use ActorCrewRole::Pilot;
         let on_the_pad = seated(12.0, ActorOperatorMode::Combat, Pilot);
         assert_eq!(Situation::of(&on_the_pad, None), Situation::Ground);
@@ -919,13 +585,9 @@ mod tests {
     fn what_is_on_several_decks_keeps_its_place() {
         for deck in DECKS {
             let place = |name| deck.controls.iter().position(|c| c.name == name);
-            assert!(place("LIGHTS").is_none_or(|p| p == 4), "{}", deck.title);
-            assert!(place("LANDING GEAR").is_none_or(|p| p == 7), "{}", deck.title);
-            assert!(
-                deck.keys() == deck.per_row || deck.keys() == 2 * deck.per_row,
-                "{} leaves gaps",
-                deck.title
-            );
+            assert!(place("LIGHTS").is_none_or(|p| p == 5), "{}", deck.title);
+            assert!(place("LANDING GEAR").is_none_or(|p| p == 4), "{}", deck.title);
+            assert!(deck.keys() <= 7, "{} is too narrow for a finger", deck.title);
             for (i, control) in deck.controls.iter().enumerate() {
                 assert_eq!(place(control.name), Some(i), "{} twice", control.name);
             }
@@ -937,6 +599,7 @@ mod tests {
         ctx: Context,
         keys: Keys,
         desk: Desk,
+        hand: Hand,
         start: Instant,
     }
 
@@ -948,6 +611,7 @@ mod tests {
                 ctx,
                 keys: Keys::default(),
                 desk: Desk::default(),
+                hand: Hand::default(),
                 start: Instant::now(),
             }
         }
@@ -962,7 +626,7 @@ mod tests {
         ) -> Option<Press> {
             match self.tap(ms, deck, frame, events)? {
                 Tap::Press(press) => Some(press),
-                Tap::Emotes => None,
+                Tap::Wheel => None,
             }
         }
 
@@ -987,10 +651,12 @@ mod tests {
             let now = self.start + Duration::from_millis(ms);
             let mut pressed = None;
             let mut output = self.ctx.run_ui(input, |ui| {
+                let (desk, hand) = (&mut self.desk, &mut self.hand);
                 pressed = self
                     .keys
-                    .page(ui, deck, 484.0, &game, &mut self.desk, false, now)
+                    .page(ui, deck, 484.0, &game, desk, hand, false, now)
                     .or(pressed);
+                self.hand.lift(ui.ctx());
             });
             output.textures_delta.clear();
             pressed
@@ -999,18 +665,13 @@ mod tests {
 
     /// The middle of a deck's button, in [`Screen`].
     fn middle(deck: &Deck, name: &str) -> Pos2 {
-        let mut names = deck.controls.iter().map(|c| c.name).chain(["EMOTES"]);
+        let mut names = deck.controls.iter().map(|c| c.name).chain(deck.wheel);
         let i = names.position(|n| n == name).expect("on the deck");
         #[allow(clippy::cast_precision_loss)]
-        let (column, row, per_row) = (
-            (i % deck.per_row) as f32,
-            (i / deck.per_row) as f32,
-            deck.per_row as f32,
-        );
-        let height = deck.key_height(484.0);
+        let (column, keys) = (i as f32, deck.keys() as f32);
         pos2(
-            (column + 0.5) * 796.0 / per_row,
-            HEAD + (row + 0.5) * (height + GAP) + GAP / 2.0,
+            (column + 0.5) * 796.0 / keys,
+            HEAD + GAP + Deck::key_height(484.0) / 2.0,
         )
     }
 
@@ -1048,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn the_emotes_key_opens_the_wheel_and_sends_nothing() {
+    fn the_key_for_the_wheel_sends_nothing() {
         let (mut screen, frame) = (Screen::new(), demo::frame_at(3.0, 1));
         let key = middle(&ON_FOOT, "EMOTES");
         screen.draw(0, &ON_FOOT, &frame, Vec::new());
@@ -1056,7 +717,7 @@ mod tests {
         assert_eq!(screen.tap(1000, &ON_FOOT, &frame, finger(key, true)), None);
         assert_eq!(
             screen.tap(1100, &ON_FOOT, &frame, finger(key, false)),
-            Some(Tap::Emotes)
+            Some(Tap::Wheel)
         );
         let light = middle(&ON_FOOT, "FLASHLIGHT");
         screen.draw(2000, &ON_FOOT, &frame, finger(light, true));
@@ -1067,18 +728,22 @@ mod tests {
     #[test]
     fn a_press_meant_for_the_last_deck_does_nothing_on_the_new_one() {
         let (mut screen, frame) = (Screen::new(), flying_frame());
-        let ping = middle(&FLIGHT, "PING");
+        let lights = middle(&FLIGHT, "LIGHTS");
         screen.draw(0, &FLIGHT, &frame, Vec::new());
         // The deck changes, and the finger lands a moment later. Even lifting late does nothing.
         screen.draw(1000, &COMBAT, &frame, Vec::new());
-        assert_eq!(screen.draw(1100, &COMBAT, &frame, finger(ping, true)), None);
-        assert_eq!(screen.draw(2000, &COMBAT, &frame, finger(ping, false)), None);
+        assert_eq!(screen.draw(1100, &COMBAT, &frame, finger(lights, true)), None);
+        assert_eq!(screen.draw(2000, &COMBAT, &frame, finger(lights, false)), None);
         // The next press counts.
-        screen.draw(2050, &COMBAT, &frame, finger(ping, true));
-        assert!(screen.draw(2100, &COMBAT, &frame, finger(ping, false)).is_some());
+        screen.draw(2050, &COMBAT, &frame, finger(lights, true));
+        assert!(
+            screen
+                .draw(2100, &COMBAT, &frame, finger(lights, false))
+                .is_some()
+        );
         // A press begun on one deck doesn't end on another.
-        screen.draw(4000, &COMBAT, &frame, finger(ping, true));
-        assert_eq!(screen.draw(4100, &FLIGHT, &frame, finger(ping, false)), None);
+        screen.draw(4000, &COMBAT, &frame, finger(lights, true));
+        assert_eq!(screen.draw(4100, &FLIGHT, &frame, finger(lights, false)), None);
     }
 
     #[test]
@@ -1112,14 +777,14 @@ mod tests {
     #[test]
     fn letting_go_of_a_held_door_button_does_not_shut_the_doors() {
         let (mut screen, mut frame) = (Screen::new(), flying_frame());
-        let at = middle(&SHIP, "DOORS");
-        screen.draw(0, &SHIP, &frame, Vec::new());
-        screen.draw(950, &SHIP, &frame, Vec::new());
-        screen.draw(1000, &SHIP, &frame, finger(at, true));
-        let press = screen.draw(2100, &SHIP, &frame, Vec::new()).expect("held");
+        let at = middle(&GROUND, "DOORS");
+        screen.draw(0, &GROUND, &frame, Vec::new());
+        screen.draw(950, &GROUND, &frame, Vec::new());
+        screen.draw(1000, &GROUND, &frame, finger(at, true));
+        let press = screen.draw(2100, &GROUND, &frame, Vec::new()).expect("held");
         assert_eq!(press.action(), "v_open_all_doors");
         demo::press(&mut frame, press.action());
-        assert_eq!(screen.draw(2500, &SHIP, &frame, Vec::new()), None);
-        assert_eq!(screen.draw(2600, &SHIP, &frame, finger(at, false)), None);
+        assert_eq!(screen.draw(2500, &GROUND, &frame, Vec::new()), None);
+        assert_eq!(screen.draw(2600, &GROUND, &frame, finger(at, false)), None);
     }
 }

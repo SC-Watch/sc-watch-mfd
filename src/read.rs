@@ -1,7 +1,7 @@
 //! Reads fields out of a frame through CIG's field catalog, so values show the same text,
 //! units and limits as the Telemetry Viewer and StarDeck.
 
-use sc_field_catalog::{Access, FieldDef, Kind, NO_DATA, Surface, Value, field, format};
+use sc_field_catalog::{FieldDef, Kind, NO_DATA, Surface, Value, field, format};
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 /// How worrying a reading is, from the catalog's warning, danger and critical limits.
@@ -80,17 +80,6 @@ pub fn state(frame: &TelemetryStreamResponse, id: &str) -> Option<Switch> {
         Value::Availability { enabled: false, .. } => Some(Switch::NotFitted),
         _ => None,
     }
-}
-
-/// The state of an on/off field, as its label reads, or `None` when the frame has no data for it.
-/// Some labels name the opposite of the field: DECOUPLE is lit when the ship is *not* coupled.
-pub fn switch(frame: &TelemetryStreamResponse, id: &str) -> Option<Switch> {
-    let invert = matches!(def(id).access, Access::Toggle { invert: true, .. });
-    Some(match state(frame, id)? {
-        Switch::On if invert => Switch::Off,
-        Switch::Off if invert => Switch::On,
-        state => state,
-    })
 }
 
 /// The catalog's text for a field, or `—` when the frame has no data for it.
@@ -173,31 +162,6 @@ mod tests {
         });
         let alt = reading(&frame, "alt").expect("altitude is present");
         assert_eq!(alt.number, None);
-    }
-
-    #[test]
-    fn decouple_is_lit_when_the_ship_is_not_coupled() {
-        use sc_telemetry_proto::v1::{Availability, VehicleFlightSettings};
-        let frame = |active| TelemetryStreamResponse {
-            vehicle: Some(VehicleFrame {
-                state: Some(VehicleState {
-                    flight: Some(VehicleFlight {
-                        settings: Some(VehicleFlightSettings {
-                            ifcs_coupled: Some(Availability {
-                                enabled: true,
-                                active,
-                            }),
-                            ..VehicleFlightSettings::default()
-                        }),
-                        ..VehicleFlight::default()
-                    }),
-                    ..VehicleState::default()
-                }),
-            }),
-            ..TelemetryStreamResponse::default()
-        };
-        assert_eq!(switch(&frame(true), "ifcs_coupled"), Some(Switch::Off));
-        assert_eq!(switch(&frame(false), "ifcs_coupled"), Some(Switch::On));
     }
 
     #[test]

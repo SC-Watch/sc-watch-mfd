@@ -5,14 +5,14 @@
 use std::time::Instant;
 
 use eframe::egui::{
-    Align2, Color32, CornerRadius, Mesh, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, StrokeKind,
-    Ui, UiBuilder, pos2, vec2,
+    Align2, Color32, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use sc_telemetry_client::TrackedContract;
 use sc_telemetry_proto::v1::{ActorLocomotionState, ActorState, TelemetryStreamResponse};
 
+use crate::buttons::Hand;
 use crate::control::{Desk, Game, Press};
-use crate::emotes::Wheel;
+use crate::emotes;
 use crate::figure::{Figure, Look};
 use crate::gamelog::{Body, CARDS, Card, Part, Status};
 use crate::pages::time_left;
@@ -20,13 +20,13 @@ use crate::read::{self, Level, Reading, reading};
 use crate::theme::{
     AMBER, BRIGHT, CYAN, DIM, FAINT, LINE, MUTED, ON, PANEL, RED, ROUND, ROW, STRIP, mono, sans,
 };
-use crate::widgets::{blink, fitted, level_colour, paragraph, pips_of, section_with_note};
+use crate::tiles::{self, Tile, Under, arc, fill, heading, thousands, tile, tile_frame, value};
+use crate::wheel::Wheel;
+use crate::widgets::{blink, fitted, level_colour, paragraph, pips_of};
 
 /// The page's height where the window leaves it less: then it scrolls.
 const LEAST: f32 = 330.0;
 const GAP: f32 = 10.0;
-/// The height of a heading.
-const HEAD: f32 = 20.0;
 /// How much of the width the body takes.
 const LEFT: f32 = 0.42;
 /// How many seconds of heartbeat the trace shows.
@@ -57,7 +57,8 @@ impl Foot {
         ui: &mut Ui,
         view: &View<'_>,
         game: &Game<'_>,
-        desk: &Desk,
+        desk: &mut Desk,
+        hand: &mut Hand,
         now: Instant,
     ) -> Option<Press> {
         self.beat(view, now);
@@ -73,7 +74,8 @@ impl Foot {
                 environment(ui, right, view);
                 if self.wheel.open {
                     let body = heading(ui, left, "EMOTES", None);
-                    self.wheel.draw(ui, body, game, desk)
+                    let groups: Vec<_> = emotes::GROUPS.iter().collect();
+                    self.wheel.draw(ui, body, &groups, game, desk, hand, now)
                 } else {
                     self.personal(ui, left, view);
                     None
@@ -190,14 +192,6 @@ fn pulse(beats: f64) -> f32 {
     #[allow(clippy::cast_possible_truncation)]
     let height = height as f32;
     height
-}
-
-/// Draws a heading across the top of `rect` and returns the room under it.
-fn heading(ui: &mut Ui, rect: Rect, title: &str, note: Option<(&str, Color32)>) -> Rect {
-    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-        section_with_note(ui, title, note);
-    });
-    rect.with_min_y(rect.top() + HEAD + 5.0)
 }
 
 fn state(frame: &TelemetryStreamResponse) -> Option<&ActorState> {
@@ -342,26 +336,7 @@ fn health(painter: &Painter, centre: Pos2, radius: f32, frame: &TelemetryStreamR
     let gauge = frame.actor.as_ref().and_then(|a| a.vitals.as_ref()?.health);
     let read = reading(frame, "health");
     let width = 5.0;
-    let arc = |from: f32, to: f32, colour: Color32| {
-        if to - from < 0.002 {
-            return;
-        }
-        const STEPS: u8 = 60;
-        let mut mesh = Mesh::default();
-        for i in 0..=STEPS {
-            let turn = from + (to - from) * f32::from(i) / f32::from(STEPS);
-            let angle = turn * std::f32::consts::TAU;
-            let out = vec2(angle.sin(), -angle.cos());
-            mesh.colored_vertex(centre + out * (radius - width / 2.0), colour);
-            mesh.colored_vertex(centre + out * (radius + width / 2.0), colour);
-            if i > 0 {
-                let n = u32::from(i) * 2;
-                mesh.add_triangle(n - 2, n - 1, n);
-                mesh.add_triangle(n - 1, n, n + 1);
-            }
-        }
-        painter.add(mesh);
-    };
+    let arc = |from: f32, to: f32, colour: Color32| arc(painter, centre, radius, width, (from, to), colour);
     arc(0.0, 1.0, STRIP);
     let (text, colour) = match (&read, gauge) {
         (Some(read), Some(gauge)) if gauge.max > 0.0 => {
@@ -393,57 +368,6 @@ fn health(painter: &Painter, centre: Pos2, radius: f32, frame: &TelemetryStreamR
     );
 }
 
-/// Splits `36.9 °C` into its number and its unit.
-fn unit(text: &str) -> (&str, &str) {
-    let end = text
-        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ',' | '-' | '−' | '+' | ' ')))
-        .unwrap_or(text.len());
-    (text[..end].trim(), text[end..].trim())
-}
-
-/// A large number standing on `foot`, with its unit. Returns where it ends.
-fn value(
-    painter: &Painter,
-    foot: Pos2,
-    room: f32,
-    reading: Option<&Reading>,
-    size: f32,
-    of: &str,
-    lit: bool,
-) -> f32 {
-    let (number, colour) = match reading {
-        Some(r) => (unit(&r.text).0, level_colour(r.level, lit)),
-        None => ("—", FAINT),
-    };
-    let of = painter.layout_no_wrap(of.to_owned(), sans(size * 0.48), MUTED);
-    let number = fitted(painter, number, mono(size), colour, room - of.size().x - 5.0);
-    // Letters stand a little above the foot of their line.
-    let drop = |height: f32| height * 0.2;
-    let end = foot.x + number.size().x + 5.0;
-    let last = end + of.size().x;
-    painter.galley(pos2(end, foot.y - of.size().y + drop(of.size().y)), of, MUTED);
-    let up = number.size().y - drop(number.size().y);
-    painter.galley(pos2(foot.x, foot.y - up), number, colour);
-    last
-}
-
-/// What is under a tile's value.
-enum Under<'a> {
-    /// Pips lit to a fraction.
-    Pips(Option<f64>, Color32),
-    /// A coloured scale with a mark on it.
-    Scale {
-        at: Option<f64>,
-        from: f64,
-        to: f64,
-        colours: &'a [(f32, Color32)],
-        digits: usize,
-    },
-    /// A label and a value.
-    Line(&'a str, String, Color32),
-    Nothing,
-}
-
 const COLD: Color32 = Color32::from_rgb(0x2f, 0x6f, 0xd0);
 /// 33 to 41 °C, by the catalog's limits: 34, 35 and 35.5 below, 38, 39 and 40 above.
 const BODY_SCALE: &[(f32, Color32)] = &[
@@ -457,111 +381,6 @@ const BODY_SCALE: &[(f32, Color32)] = &[
 ];
 const OUTSIDE_SCALE: &[(f32, Color32)] = &[(0.0, COLD), (0.42, STRIP), (0.62, STRIP), (0.8, RED), (1.0, RED)];
 const PRESSURE_SCALE: &[(f32, Color32)] = &[(0.0, STRIP), (0.5, CYAN), (1.0, CYAN)];
-
-struct Tile<'a> {
-    label: &'a str,
-    /// A word on what the value means, at the right of the label where there is room.
-    word: Option<(&'a str, Color32)>,
-    reading: Option<Reading>,
-    unit: &'a str,
-    under: Under<'a>,
-}
-
-fn tile(painter: &Painter, area: Rect, tile: &Tile<'_>, lit: bool) {
-    let inner = tile_frame(painter, area, tile.label, tile.word);
-    value(
-        painter,
-        pos2(inner.left(), inner.top() + inner.height() * 0.62 + 2.0),
-        inner.width(),
-        tile.reading.as_ref(),
-        25.0,
-        tile.unit,
-        lit,
-    );
-    let foot = inner.bottom();
-    match &tile.under {
-        Under::Pips(fraction, colour) => {
-            let track = Rect::from_min_max(pos2(inner.left(), foot - 10.0), pos2(inner.right(), foot - 3.0));
-            pips_of(painter, track, 6.0, *fraction, *colour);
-        }
-        Under::Scale {
-            at,
-            from,
-            to,
-            colours,
-            digits,
-        } => {
-            let track = Rect::from_min_max(pos2(inner.left(), foot - 15.0), pos2(inner.right(), foot - 10.0));
-            gradient(painter, track, colours, if at.is_some() { 1.0 } else { 0.3 });
-            for (align, x, number) in [
-                (Align2::LEFT_BOTTOM, track.left(), *from),
-                (Align2::CENTER_BOTTOM, track.center().x, f64::midpoint(*from, *to)),
-                (Align2::RIGHT_BOTTOM, track.right(), *to),
-            ] {
-                painter.text(
-                    pos2(x, foot + 2.0),
-                    align,
-                    format!("{number:.digits$}"),
-                    sans(8.5),
-                    DIM,
-                );
-            }
-            if let Some(at) = at {
-                #[allow(clippy::cast_possible_truncation)]
-                let along = ((at - from) / (to - from)).clamp(0.0, 1.0) as f32;
-                let x = track.left() + track.width() * along;
-                let mark = Rect::from_center_size(pos2(x, track.center().y), vec2(2.5, 12.0));
-                painter.rect_filled(mark, CornerRadius::same(1), BRIGHT);
-            }
-        }
-        Under::Line(label, text, colour) => {
-            let label = painter.layout_no_wrap((*label).to_owned(), sans(10.5), MUTED);
-            let x = inner.left() + label.size().x + 6.0;
-            painter.galley(pos2(inner.left(), foot - label.size().y - 1.0), label, MUTED);
-            let text = fitted(painter, text, mono(13.0), *colour, inner.right() - x);
-            painter.galley(pos2(x, foot - text.size().y + 0.5), text, *colour);
-        }
-        Under::Nothing => {}
-    }
-}
-
-/// Draws a tile's box and label, and returns the room for the rest, from the label down.
-fn tile_frame(painter: &Painter, area: Rect, label: &str, word: Option<(&str, Color32)>) -> Rect {
-    painter.rect_filled(area, ROUND, ROW);
-    painter.rect_stroke(area, ROUND, Stroke::new(1.0, LINE), StrokeKind::Inside);
-    let inner = area.shrink2(vec2(7.0, 6.0));
-    let label = fitted(painter, label, sans(11.0), MUTED, inner.width());
-    let used = label.size().x;
-    if let Some((word, colour)) = word {
-        let word = painter.layout_no_wrap(word.to_owned(), sans(9.5), colour);
-        if used + word.size().x + 5.0 <= inner.width() {
-            painter.galley(
-                pos2(inner.right() - word.size().x, inner.top() + 1.0),
-                word,
-                colour,
-            );
-        }
-    }
-    painter.galley(inner.min, label, MUTED);
-    inner
-}
-
-fn gradient(painter: &Painter, track: Rect, colours: &[(f32, Color32)], strength: f32) {
-    let mut mesh = Mesh::default();
-    for (i, &(at, colour)) in colours.iter().enumerate() {
-        let x = track.left() + track.width() * at;
-        let colour = colour.gamma_multiply(strength);
-        mesh.colored_vertex(pos2(x, track.top()), colour);
-        mesh.colored_vertex(pos2(x, track.bottom()), colour);
-        if i > 0 {
-            #[allow(clippy::cast_possible_truncation)]
-            let n = i as u32 * 2;
-            mesh.add_triangle(n - 2, n - 1, n);
-            mesh.add_triangle(n - 1, n, n + 1);
-        }
-    }
-    painter.add(mesh);
-}
 
 /// The right side: eight tiles, and under them the player's standing and their contract.
 fn environment(ui: &mut Ui, rect: Rect, view: &View<'_>) {
@@ -620,14 +439,6 @@ fn stomach<'a>(
         under: Under::Pips(reading.as_ref().and_then(|r| r.fraction), colour),
         reading,
         unit: "%",
-    }
-}
-
-fn fill(level: Level) -> Color32 {
-    if level == Level::Normal {
-        CYAN
-    } else {
-        level_colour(level, true)
     }
 }
 
@@ -814,30 +625,8 @@ fn standing(ui: &mut Ui, rect: Rect, frame: &TelemetryStreamResponse) {
     for (label, (text, colour)) in rows {
         let row = Rect::from_min_size(pos2(rect.left(), top), vec2(rect.width(), height));
         top += height;
-        painter.line_segment([row.left_bottom(), row.right_bottom()], Stroke::new(1.0, FAINT));
-        let label = painter.layout_no_wrap(label.to_owned(), sans(11.5), MUTED);
-        let room = row.width() - label.size().x - 14.0;
-        let text = fitted(&painter, &text, mono(12.5), colour, room);
-        let middle = |height: f32| row.center().y - height / 2.0;
-        painter.galley(pos2(row.left() + 2.0, middle(label.size().y)), label, MUTED);
-        painter.galley(
-            pos2(row.right() - text.size().x - 2.0, middle(text.size().y)),
-            text,
-            colour,
-        );
+        tiles::row(&painter, row, (label, MUTED), (&text, colour));
     }
-}
-
-fn thousands(number: i64) -> String {
-    let digits = number.unsigned_abs().to_string();
-    let mut text = String::new();
-    for (i, digit) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    if number < 0 { format!("-{text}") } else { text }
 }
 
 fn contract(ui: &mut Ui, rect: Rect, view: &View<'_>) {
@@ -911,17 +700,6 @@ mod tests {
     use eframe::egui::{Context, RawInput, Vec2};
 
     #[test]
-    fn numbers_and_units_come_apart() {
-        assert_eq!(unit("36.9 °C"), ("36.9", "°C"));
-        assert_eq!(unit("-15.2°C"), ("-15.2", "°C"));
-        assert_eq!(unit("98%"), ("98", "%"));
-        assert_eq!(unit("0.02"), ("0.02", ""));
-        assert_eq!(thousands(1_284_650), "1,284,650");
-        assert_eq!(thousands(-999), "-999");
-        assert_eq!(thousands(0), "0");
-    }
-
-    #[test]
     fn a_heartbeat_peaks_once_a_beat() {
         let trace: Vec<f32> = (0..200).map(|i| pulse(f64::from(i) / 100.0)).collect();
         let peaks = trace
@@ -981,7 +759,9 @@ mod tests {
             ] {
                 for (log, open) in [(&hurt, false), (&none, false), (&hurt, true)] {
                     let mut foot = Foot::default();
-                    foot.wheel.open = open;
+                    if open {
+                        foot.wheel.open(emotes::GROUPS[0].name);
+                    }
                     let game = Game {
                         frame: &frame,
                         actions: &actions,
@@ -999,7 +779,10 @@ mod tests {
                         ..RawInput::default()
                     };
                     let mut output = ctx.run_ui(input, |ui| {
-                        let press = foot.page(ui, &view, &game, &Desk::default(), Instant::now());
+                        let press = {
+                            let (desk, hand) = (&mut Desk::default(), &mut Hand::default());
+                            foot.page(ui, &view, &game, desk, hand, Instant::now())
+                        };
                         assert!(press.is_none());
                     });
                     assert!(!output.shapes.is_empty());

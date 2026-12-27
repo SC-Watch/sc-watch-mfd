@@ -1,6 +1,6 @@
-//! Instruments painted with egui: readouts, pip bars, switches, annunciator lamps, a heading
-//! tape, a shield plot, list rows, a graph and the title bar. Each takes a fixed size, so pages
-//! line up like a cockpit display. All shapes are drawn here; none come from the game.
+//! Instruments painted with egui: readouts, pip bars, settings, buttons, tabs, a graph and the
+//! title bar. Each takes a fixed size, so pages line up like a cockpit display. All shapes are
+//! drawn here; none come from the game.
 
 use std::sync::Arc;
 
@@ -10,12 +10,11 @@ use eframe::egui::{
     text::TextFormat, vec2,
 };
 use sc_field_catalog::NO_DATA;
-use sc_telemetry_proto::v1::vehicle_annunciator::AnnunciatorState;
 
-use crate::read::{Level, Reading, Switch};
+use crate::read::{Level, Reading};
 use crate::theme::{
-    self, AMBER, BG, BRIGHT, CYAN, DIM, FAINT, GREY, HATCH, LINE, MUTED, OFF, ON, ON_TRACK, PANEL, RED,
-    ROUND, ROW, STRIP, TEAL, mono, sans,
+    self, AMBER, BRIGHT, CYAN, DIM, FAINT, GREY, HATCH, LINE, MUTED, OFF, ON, ON_TRACK, PANEL, RED, ROUND,
+    ROW, STRIP, TEAL, mono, sans,
 };
 
 /// Whether flashing things are lit right now: twice a second.
@@ -66,6 +65,16 @@ pub fn fitted(painter: &Painter, text: &str, font: FontId, colour: Color32, room
     }
     let size = (font.size * room / whole.size().x * 0.99).max(font.size * 0.65);
     paragraph(painter, text, FontId::new(size, font.family), colour, room, 1)
+}
+
+/// One line of text no wider than `room`, as small as that takes: a number cut short would be wrong.
+pub fn shrunk(painter: &Painter, text: &str, font: FontId, colour: Color32, room: f32) -> Arc<Galley> {
+    let whole = painter.layout_no_wrap(text.to_owned(), font.clone(), colour);
+    if whole.size().x <= room {
+        return whole;
+    }
+    let size = (font.size * room / whole.size().x).max(5.0);
+    painter.layout_no_wrap(text.to_owned(), FontId::new(size, font.family), colour)
 }
 
 /// Text wrapped to `room` on at most `rows` lines, cut short if it is longer.
@@ -217,46 +226,6 @@ pub fn pips_of(painter: &Painter, track: Rect, step: f32, fraction: Option<f64>,
     }
 }
 
-/// A setting with a slide switch: green and to the right when on, grey and to the left when
-/// off, empty and struck through when the ship lacks it.
-pub fn switch(ui: &mut Ui, width: f32, label: &str, state: Option<Switch>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    let inner = rect.shrink2(vec2(0.0, 1.5));
-    painter.rect_filled(inner, ROUND, ROW);
-    let (text, track, edge, knob) = match state {
-        Some(Switch::On) => (BRIGHT, ON_TRACK, ON, Some((ON, true))),
-        Some(Switch::Off) => (GREY, PANEL, OFF, Some((OFF, false))),
-        Some(Switch::NotFitted) | None => (FAINT, PANEL, FAINT, None),
-    };
-    let pill = Rect::from_min_size(
-        pos2(inner.right() - 36.0, inner.center().y - 7.0),
-        vec2(30.0, 14.0),
-    );
-    slide(&painter, pill, track, edge, knob);
-    if state == Some(Switch::NotFitted) {
-        painter.line_segment(
-            [
-                pill.left_center() + vec2(8.0, 0.0),
-                pill.right_center() - vec2(8.0, 0.0),
-            ],
-            Stroke::new(1.0, FAINT),
-        );
-    }
-    // In a narrow window the label shrinks rather than run under the switch.
-    let (size, room) = (theme::SMALL + 1.0, pill.left() - inner.left() - 12.0);
-    let mut name = painter.layout_no_wrap(label.to_owned(), sans(size), text);
-    if name.size().x > room {
-        let smaller = sans((size * room / name.size().x).max(8.0));
-        name = painter.layout_no_wrap(label.to_owned(), smaller, text);
-    }
-    painter.galley(
-        pos2(inner.left() + 8.0, inner.center().y - name.size().y / 2.0),
-        name,
-        text,
-    );
-}
-
 /// A slide switch in `pill`: its track, its edge, and a knob at the right or left, if any.
 fn slide(painter: &Painter, pill: Rect, track: Color32, edge: Color32, knob: Option<(Color32, bool)>) {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -356,6 +325,8 @@ pub struct DeckKey<'a> {
     pub lamp: bool,
     /// Drawn as one the player can use.
     pub usable: bool,
+    /// It opens something on the MFD, and sends the game nothing.
+    pub opens: bool,
     /// It takes a press begun now.
     pub ready: bool,
     /// It takes holding down, not a tap.
@@ -375,6 +346,8 @@ pub fn deck_key(ui: &Ui, rect: Rect, id: Id, key: &DeckKey<'_>) -> Response {
         (TEAL, BRIGHT)
     } else if key.usable && response.hovered() {
         (STRIP, CYAN)
+    } else if key.usable && key.opens {
+        (ROW, CYAN)
     } else if key.usable {
         (ROW, OFF)
     } else {
@@ -387,7 +360,11 @@ pub fn deck_key(ui: &Ui, rect: Rect, id: Id, key: &DeckKey<'_>) -> Response {
     }
     painter.rect_stroke(rect, ROUND, Stroke::new(1.2, edge), StrokeKind::Inside);
 
-    let text = if key.usable { BRIGHT } else { DIM };
+    let text = match key.usable {
+        true if key.opens => CYAN,
+        true => BRIGHT,
+        false => DIM,
+    };
     let mut size = theme::BODY;
     let mut label = spaced(&painter, key.label, sans(size), text, 0.6);
     let room = rect.width() - 10.0;
@@ -474,181 +451,6 @@ pub fn footnote(ui: &mut Ui, height: f32, text: &str, colour: Color32) {
     );
 }
 
-/// An annunciator lamp: a cyan key when all is well, grey text when off, amber for minor
-/// trouble and red for major, flashing when the game flashes it.
-pub fn lamp(ui: &mut Ui, width: f32, label: &str, state: Option<AnnunciatorState>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    let inner = rect.shrink(2.0);
-    let lit = blink(ui);
-    let clear = Color32::TRANSPARENT;
-    let (fill, stroke, text) = match state {
-        Some(AnnunciatorState::MinorOn) => (AMBER, AMBER, BG),
-        Some(AnnunciatorState::MajorOn) => (RED, RED, BG),
-        Some(AnnunciatorState::MinorFlashing) if lit => (AMBER, AMBER, BG),
-        Some(AnnunciatorState::MajorFlashing) if lit => (RED, RED, BG),
-        Some(AnnunciatorState::MinorFlashing) => (ROW, AMBER, AMBER),
-        Some(AnnunciatorState::MajorFlashing) => (ROW, RED, RED),
-        Some(AnnunciatorState::Nominal) => (ROW, CYAN, CYAN),
-        Some(AnnunciatorState::Off | AnnunciatorState::Unspecified) => (clear, clear, GREY),
-        None => (clear, FAINT, FAINT),
-    };
-    painter.rect_filled(inner, ROUND, fill);
-    painter.rect_stroke(inner, ROUND, Stroke::new(1.5, stroke), StrokeKind::Inside);
-    let galley = spaced(&painter, label, sans(theme::BODY), text, 1.0);
-    painter.galley(inner.center() - galley.size() / 2.0, galley, text);
-}
-
-/// A compass tape centred on the heading, ticks every 5°, figures every 30°.
-pub fn heading_tape(ui: &mut Ui, width: f32, heading: Option<f64>) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 44.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, ROUND, ROW);
-    painter.rect_stroke(rect, ROUND, Stroke::new(1.0, LINE), StrokeKind::Inside);
-    let Some(heading) = heading else {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            "HDG —",
-            sans(theme::BODY),
-            FAINT,
-        );
-        return;
-    };
-    let span = 90.0; // degrees across the tape
-    #[allow(clippy::cast_possible_truncation)]
-    let per_degree = rect.width() / span as f32;
-    let first = ((heading - span / 2.0) / 5.0).floor() as i64 * 5;
-    let mut degree = first;
-    while (degree as f64) <= heading + span / 2.0 {
-        #[allow(clippy::cast_possible_truncation)]
-        let x = rect.center().x + ((degree as f64 - heading) as f32) * per_degree;
-        let major = degree.rem_euclid(30) == 0;
-        let tick = if major { 12.0 } else { 6.0 };
-        painter.line_segment(
-            [pos2(x, rect.bottom() - tick), pos2(x, rect.bottom())],
-            Stroke::new(1.0, MUTED),
-        );
-        if major {
-            let label = match degree.rem_euclid(360) {
-                0 => "N".to_owned(),
-                90 => "E".to_owned(),
-                180 => "S".to_owned(),
-                270 => "W".to_owned(),
-                d => format!("{:02}", d / 10),
-            };
-            painter.text(
-                pos2(x, rect.bottom() - 14.0),
-                Align2::CENTER_BOTTOM,
-                label,
-                sans(theme::SMALL),
-                MUTED,
-            );
-        }
-        degree += 5;
-    }
-    let box_rect = Rect::from_center_size(pos2(rect.center().x, rect.top() + 10.0), vec2(48.0, 18.0));
-    painter.rect_filled(box_rect, ROUND, PANEL);
-    painter.rect_stroke(box_rect, ROUND, Stroke::new(1.0, CYAN), StrokeKind::Inside);
-    #[allow(clippy::cast_possible_truncation)]
-    let shown = (heading.round() as i64).rem_euclid(360);
-    painter.text(
-        box_rect.center(),
-        Align2::CENTER_CENTER,
-        format!("{shown:03}"),
-        mono(theme::BODY),
-        BRIGHT,
-    );
-    painter.line_segment(
-        [
-            pos2(rect.center().x, box_rect.bottom()),
-            pos2(rect.center().x, rect.bottom()),
-        ],
-        Stroke::new(1.5, CYAN),
-    );
-}
-
-/// The shield faces around a ship outline: front at the top. Each face is a band whose colour
-/// and width follow its strength. `faces` is front, back, left, right, as fractions 0–1.
-pub fn shield_plot(ui: &mut Ui, size: f32, faces: [Option<f64>; 4]) {
-    let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    let painter = ui.painter_at(rect);
-    let c = rect.center();
-    let ship = size * 0.18;
-    painter.add(Shape::convex_polygon(
-        vec![
-            pos2(c.x, c.y - ship),
-            pos2(c.x + ship * 0.7, c.y + ship),
-            pos2(c.x - ship * 0.7, c.y + ship),
-        ],
-        Color32::TRANSPARENT,
-        Stroke::new(1.5, MUTED),
-    ));
-    let reach = size * 0.36;
-    let long = size * 0.5;
-    let thick = |f: f64| {
-        #[allow(clippy::cast_possible_truncation)]
-        let f = f.clamp(0.0, 1.0) as f32;
-        3.0 + 9.0 * f
-    };
-    let colour = |f: Option<f64>| match f {
-        Some(f) if f >= 0.5 => CYAN,
-        Some(f) if f >= 0.2 => AMBER,
-        Some(f) if f > 0.0 => RED,
-        _ => FAINT,
-    };
-    let text_colour = |f: Option<f64>| match colour(f) {
-        c if c == CYAN => BRIGHT,
-        c => c,
-    };
-    let [front, back, left, right] = faces;
-    let band = |centre: Pos2, horizontal: bool, f: Option<f64>| {
-        let t = thick(f.unwrap_or(0.0));
-        let size = if horizontal { vec2(long, t) } else { vec2(t, long) };
-        painter.rect_filled(
-            Rect::from_center_size(centre, size),
-            CornerRadius::same(2),
-            colour(f),
-        );
-    };
-    band(pos2(c.x, c.y - reach), true, front);
-    band(pos2(c.x, c.y + reach), true, back);
-    band(pos2(c.x - reach, c.y), false, left);
-    band(pos2(c.x + reach, c.y), false, right);
-    let pct = |f: Option<f64>| f.map_or_else(|| NO_DATA.to_owned(), |f| format!("{:.0}%", f * 100.0));
-    let small = mono(theme::SMALL);
-    painter.text(
-        pos2(c.x, rect.top()),
-        Align2::CENTER_TOP,
-        pct(front),
-        small.clone(),
-        text_colour(front),
-    );
-    painter.text(
-        pos2(c.x, rect.bottom()),
-        Align2::CENTER_BOTTOM,
-        pct(back),
-        small.clone(),
-        text_colour(back),
-    );
-    painter.text(
-        // Above the band, clear of it.
-        pos2(c.x - reach, c.y - long / 2.0 - 2.0),
-        Align2::CENTER_BOTTOM,
-        pct(left),
-        small.clone(),
-        text_colour(left),
-    );
-    painter.text(
-        // Above the band, clear of it.
-        pos2(c.x + reach, c.y - long / 2.0 - 2.0),
-        Align2::CENTER_BOTTOM,
-        pct(right),
-        small,
-        text_colour(right),
-    );
-}
-
 /// A plain line of text in a given colour, in the monospace body size.
 pub fn line(ui: &mut Ui, text: impl Into<String>, colour: Color32) {
     ui.label(RichText::new(text.into()).color(colour).font(mono(theme::BODY)));
@@ -667,47 +469,6 @@ pub fn pair(ui: &mut Ui, key: &str, value: &str, colour: Color32) {
         );
         ui.add(Label::new(RichText::new(value).font(mono(theme::BODY)).color(colour)).wrap());
     });
-}
-
-/// A row in a list, like a component row on the game's screens: a mark if `marked`, a name,
-/// and a state at the right in its colour.
-pub fn list_row(ui: &mut Ui, width: f32, marked: bool, name: &str, state: &str, colour: Color32) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 25.0), Sense::hover());
-    let painter = ui.painter_at(rect);
-    let inner = rect.shrink2(vec2(0.0, 1.5));
-    painter.rect_filled(inner, ROUND, ROW);
-    let y = inner.center().y;
-    if marked {
-        painter.rect_filled(
-            Rect::from_center_size(pos2(inner.left() + 10.0, y), vec2(6.0, 6.0)),
-            CornerRadius::same(1),
-            CYAN,
-        );
-    }
-    let name_colour = if colour == GREY { GREY } else { BRIGHT };
-    painter.text(
-        pos2(inner.left() + 22.0, y),
-        Align2::LEFT_CENTER,
-        name,
-        sans(theme::BODY - 1.0),
-        name_colour,
-    );
-    let state_rect = painter.text(
-        pos2(inner.right() - 8.0, y),
-        Align2::RIGHT_CENTER,
-        state,
-        sans(theme::SMALL + 1.0),
-        colour,
-    );
-    // Keep a long name off the state.
-    painter.rect_filled(
-        Rect::from_min_max(
-            pos2(state_rect.left() - 10.0, inner.top()),
-            pos2(state_rect.left() - 4.0, inner.bottom()),
-        ),
-        CornerRadius::ZERO,
-        ROW,
-    );
 }
 
 /// A line graph of recent values, newest at the right, across `slots` places. Each series is
@@ -772,9 +533,9 @@ pub fn graph(
     }
 }
 
-/// The bar along the foot of the screen: the page's name between keys for the page before and
-/// the page after. Returns -1 or 1 when one of them is clicked, else 0.
-pub fn title_bar(ui: &mut Ui, title: &str) -> i32 {
+/// The bar along the foot of the screen, between keys for the page before and the page after.
+/// Returns the room between them, and -1 or 1 when one of them is pressed, else 0.
+pub fn foot_bar(ui: &mut Ui) -> (Rect, i32) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
     let key = 42.0;
@@ -804,6 +565,12 @@ pub fn title_bar(ui: &mut Ui, title: &str) -> i32 {
             step = delta;
         }
     }
+    (bar, step)
+}
+
+/// A [`foot_bar`] with the page's name. Returns -1 or 1 when one of its keys is pressed, else 0.
+pub fn title_bar(ui: &mut Ui, title: &str) -> i32 {
+    let (bar, step) = foot_bar(ui);
     let painter = ui.painter();
     painter.rect_filled(bar, ROUND, TEAL);
     let stripes = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * 0.2, bar.bottom()));

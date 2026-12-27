@@ -1,9 +1,9 @@
 # SC Watch MFD
 
 A multi-function display (MFD) for Star Citizen. It reads the game's local telemetry and shows
-flight, ship, weapons, navigation, pilot, game and performance data on a second screen or a small
-monitor in a cockpit build. Under the instruments are buttons for the ship's controls, and they
-change with what you are doing. Its look follows the blue screens in the game's own cockpits.
+your ship, navigation, pilot, game and performance data on a second screen or a small monitor in a
+cockpit build. Under the instruments are buttons for the ship's controls, and they change with
+what you are doing. Its look follows the blue screens in the game's own cockpits.
 
 **This project is unofficial and independent. It is neither endorsed nor supported by Roberts Space
 Industries or Cloud Imperium Games.**
@@ -16,64 +16,71 @@ Industries or Cloud Imperium Games.**
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Seven pages, picked by the soft keys along the top, keys **1**–**7**, or the **<** and **>** keys
-  in the title bar along the foot (or the arrow keys):
+- Five pages, picked by the soft keys along the top, keys **1**–**5**, or the **<** and **>** keys
+  along the foot (or the arrow keys):
 
   | Key | Page | Shows | Buttons |
   |---|---|---|---|
-  | FLT | Flight | Speed, altitude, radar altitude, vertical speed, heading tape, G, fuel and boost, master mode | For what you are doing: on the ground, landing, flying, mining, salvage or scanning |
-  | SHIP | Ship | Shield faces, hull, power to the smaller systems, the ten warning lights | Power, engines, weapons, shields, lights, doors, locks, gear, VTOL, transform |
-  | WPN | Weapons | Master mode, weapons and their state, preset, decoys and noise, warnings | Combat, or turret in a turret |
+  | SHIP | Ship | The whole ship on one screen: speed, height, fuel, shields, hull, power, weapons, travel: see [the ship page](#the-ship-page) | For what you are doing, and a wheel with all the ship's controls |
   | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract | Quantum travel |
   | PLT | On foot | Your body with its injuries, the gear you carry, health, heart rate, oxygen, body temperature, hydration, nutrition, the air around you, zone, crime stat, balance, tracked contract: see [the on-foot page](#the-on-foot-page) | On foot, and the emote wheel |
   | SYS | System | Two tabs. STATUS: game state, shard, connection, and on KDE Plasma [a switch that keeps the game in focus](#keep-the-game-in-focus-kde-plasma). PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
   | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
 
+- In a vehicle, the ship's ten warning lights are along the foot of every page, with what is wrong
+  in words. When the game warns of a missile, the whole screen turns red: see
+  [the missile warning](#the-missile-warning).
 - **AUTO** (key **A**) picks the page and its buttons from what you are doing: see
   [the next part](#buttons-that-follow-what-you-are-doing). Pick a page yourself and it stays, but
-  the buttons on FLT and WPN still follow.
+  the buttons on SHIP still follow.
 - Labels, units, number formats and warning limits come from CIG's field catalog, the same one
-  CIG's StarDeck plugin uses. A few on the on-foot page are the MFD's own, such as pressure in
-  atmospheres.
+  CIG's StarDeck plugin uses. A few on the ship and on-foot pages are the MFD's own, such as
+  pressure in atmospheres.
 - Values turn amber or red when the catalog's limits say so (low fuel, low health, radiation).
   **NO NEW DATA** appears when the game stops sending frames.
 - Everything grows with the window, keys included, so it can be read and touched full screen: on a
   1920×1200 touch screen it is almost twice as large as in the window it opens with. **Ctrl +** and
   **Ctrl −** adjust the size and **Ctrl 0** goes back; the adjustment lasts until the MFD closes.
 - The look follows the blue screens in the game's cockpits: a navy screen, cyan keys, near-white
-  values, slide switches, rows of pips and a title bar with **<** and **>**. The colours were
+  values, slide switches, rows of pips and a bar along the foot with **<** and **>**. The colours were
   sampled from screenshots; every shape is drawn by the program, and no game artwork, icons or
   fonts are used. See [docs/reference/ingame-screens.md](docs/reference/ingame-screens.md).
 
 ## Buttons that follow what you are doing
 
 The game's telemetry says whether you are on foot, in a seat, landed, in guns mode, in quantum
-travel and so on. In AUTO the MFD shows the page and the ten or so buttons that go with it:
+travel and so on. In AUTO the MFD shows the page and the six or so buttons that go with it:
 
 | When | Page | Buttons |
 |---|---|---|
-| Landed, or driving | FLT | Flight ready, engines, doors, door locks, lights, call ATC, VTOL, landing gear, loading area, exit seat |
-| Taking off or landing: gear down and not fast, or low and slow | FLT | Speed limiter, proximity assist, coupled, docking, lights, call ATC, VTOL, landing gear, loading area, transform |
-| Flying, in SCM or NAV | FLT | SCM, NAV, coupled, cruise, lights, call ATC, quantum mode, landing gear, speed limiter, ping |
-| Guns or missile mode, off the ground with the gear up | WPN | SCM, NAV, coupled, G-safe, lights, guns, ESP, gimbal lock, stagger, ping |
-| In a turret | WPN | Gimbal lock, stagger, precision lines, light amplification, lights, turrets 1 to 3, ping, exit seat |
-| Quantum mode or quantum travel | NAV | SCM, NAV, quantum mode, jump, starmap |
-| Mining mode | FLT | Laser type, modules 1 to 3, lights, modifier, scan mode, flight mode, ping, jettison |
-| Salvage mode | FLT | All heads, left, right, fracture, disintegrate, beam spacing and its axis, modifiers, gimbal |
-| Scanning mode | FLT | Scan, focus down and up, ping, lights, flight, guns, mining, salvage and quantum modes |
-| Another seat | SHIP | Power, engines, weapons, shields, lights, doors, door locks, landing gear, VTOL, transform |
-| On foot | PLT | Flashlight, helmet, wipe visor, inventory, mobiGlas, starmap, emotes |
+| Landed, or driving | SHIP | Flight ready, doors, door locks, call ATC, landing gear, lights |
+| Taking off or landing: gear down and not fast, or low and slow | SHIP | Speed limiter, proximity assist, call ATC, VTOL, landing gear, lights |
+| Flying, in SCM or NAV | SHIP | SCM, NAV, coupled, cruise, landing gear, lights |
+| Guns or missile mode, off the ground with the gear up | SHIP | SCM, NAV, coupled, G-safe, gimbal lock, guns |
+| In a turret | SHIP | Gimbal lock, stagger, precision lines, light amplification, ping, lights |
+| Quantum mode or quantum travel | SHIP | SCM, NAV, quantum mode, jump, starmap, lights |
+| Mining mode | SHIP | Laser type, modules 1 to 3, jettison, lights |
+| Salvage mode | SHIP | All heads, left, right, fracture, disintegrate, modifiers |
+| Scanning mode | SHIP | Scan, focus down and up, ping, flight mode, lights |
+| Another seat | SHIP | Doors, door locks, ping, exit seat, landing gear, lights |
+| On foot | PLT | Flashlight, helmet, wipe visor, inventory, mobiGlas, starmap |
 | In the menus | SYS | None |
+
+**ALL CONTROLS**, the last key of the row on SHIP, opens a wheel with all the rest. Touch a group in
+the inner ring, then a control in the outer one: flight, assists, power, weapons, landing, cabin,
+modes and scan, plus mining or salvage while you do that. It opens at the group that goes with what
+you are doing, and stays open until you press CLOSE or ALL CONTROLS again.
 
 - **A button shows the ship's state**, not what you pressed: UP, DOWN or MOVING for the gear, OPEN
   or CLOSED for the doors, ON or OFF for the rest. It changes when the telemetry says the ship has.
   Buttons with no state under the name are ones the game sends nothing about.
 - **They don't change under your finger.** A new situation must last a second first, nothing changes
   while you touch the screen, and buttons that just appeared ignore a press for a moment. LIGHTS and
-  LANDING GEAR keep their places.
+  LANDING GEAR keep their places. The wheel ignores a press in the same way when a mining or salvage
+  group comes or goes.
 - **HOLD** on a button means hold it for a second; it fills as you do. That is for what would hurt by
   mistake: jettison always; in flight, opening the doors, leaving the seat, and turning off power,
-  engines, weapons or shields; in quantum travel, jump (which stops it) and SCM.
+  engines, weapons, shields or the flight core; in quantum travel, jump (which stops it) and SCM.
 - There is no eject or self-destruct button.
 
 AUTO only changes what is on the screen. It never presses anything.
@@ -84,6 +91,64 @@ says why.
 
 The buttons need **Game Telemetry Actions** set to **Yes** in the game's options, off by default.
 Without it the MFD still shows everything, and the buttons only show the ship's state.
+
+## The ship page
+
+SHIP shows the ship you are in on one screen, and has something for every seat:
+
+- **The ship**, with its shields around it: one arc for each face the game sends, amber when it is low
+  and red when it is nearly gone. Under it are its name and maker, hull, shields, decoys and noise,
+  and your own health, nutrition and hydration.
+- **Speed**, in km/h as the game's own HUD reads (km/s in quantum travel), with boost. The dial fills
+  toward the highest speed the MFD has seen from this ship in this master mode since it started: the
+  game doesn't say what a ship's top speed is.
+- **Tiles** for altitude and height over the ground, heading, hydrogen, vertical speed, G with the
+  peak, and quantum fuel.
+- **Power**: a switch each for all power, engines, weapons and shields. Press anywhere on a card. In
+  flight, switching off takes a hold. Below are dots for the smaller systems, which apps can't switch.
+- **Weapons** and whether each is ready, and **travel**: the quantum drive, where you are or where you
+  are going, and the air outside.
+
+There are no keys for the power levels or for launching decoys and noise: the game doesn't offer apps
+those.
+
+### Ship shapes
+
+The ships are the MFD's own drawings: six simple shapes, one of them stretched to your ship's
+published length, beam and height. They tell a fighter from a freighter, and are not meant to look
+like the ship itself.
+
+If you have 3D models of your own, the MFD can show those instead:
+
+1. Make a folder for them: `~/.local/share/sc-watch-mfd/ships` on Linux, or
+   `%APPDATA%\sc-watch-mfd\ships` on Windows. The MFD looks there when it starts. For another place,
+   start it with `--ship-models <folder>`.
+2. Save each ship as one glTF binary file (`.glb`), nose toward **−Z** and top toward **+Y**. In
+   Blender the nose points to **+Y** and the top to **+Z**, and its glTF exporter does the rest. Leave
+   Draco compression off; meshopt compression works. The scale doesn't matter.
+3. Name the file after the ship's class name in the game, such as `rsi_aurora_mr.glb`. A shorter name,
+   or that of a sister ship, works too: `rsi_aurora.glb` serves every Aurora, except the Mk II if you
+   have a file for that. Capitals don't matter. If the MFD finds no file for the ship you are in, the
+   MODELS line on the SYS page gives its class name.
+
+The MFD draws only the shape, in its own colours, and leaves out parts whose names say that they are
+damage (`dmg`, `intDmg`, `_damaged`), landing gear (`landing_gear`, or starting with `lg_`), or
+helpers (`proxy`, `collision`, `shadow`). It draws a model once, away from the display's own work, so a
+large one takes a second or two to appear and then costs no more than a picture. The most it reads is
+256 MB a file. The MODELS line also says which file it uses, or what is wrong with it.
+
+**The MFD comes with no such models, and this project won't host or link to any.** The game's own
+models are Cloud Imperium Games' artwork, which their developer terms don't license. What you put in
+the folder is up to you, and so is your right to use it. Please don't post models or pictures of them
+in this repository.
+
+### The missile warning
+
+When the ship's missile light (MISL) comes on in red, the screen turns red on every page and says
+INCOMING MISSILE. The instruments and the buttons keep their places and their colours. The light comes
+from the game, and the MFD knows no more than that: not where the missile is, or how far. It launches
+nothing. The warning goes when the light does, or when the game stops sending data. The red swells and
+fades once a second.
 
 ## The on-foot page
 
@@ -102,7 +167,8 @@ PLT shows how you are, on one screen:
   intoxication, balance; and the tracked contract with its objective and the time left.
 
 **EMOTES** opens a wheel over the body with the 34 emotes the game offers apps. Touch a group in the
-inner ring, then an emote in the outer one. It stays open until you press CLOSE or EMOTES again.
+inner ring, then an emote in the outer one. It stays open until you press CLOSE or EMOTES again, and
+works like the ship's wheel.
 
 ### Gear and injuries come from the game's log
 
@@ -151,7 +217,7 @@ shows while there is no link.
   and the game keeps the keyboard. Your other rules stay as they are.
 - **Off**, it takes the rule out again. Do that before you delete the MFD, or delete the rule in
   System Settings > Window Management > Window Rules.
-- While it is on, the MFD's own keys (**1**–**7**, **A** and so on) do nothing, as the game gets them.
+- While it is on, the MFD's own keys (**1**–**5**, **A** and so on) do nothing, as the game gets them.
   The passphrase box still takes your typing.
 - Use Plasma's **Wayland** session. In an X11 session, or with the MFD made to run through X11, a tap
   reaches the game as a mouse click whenever the game holds the mouse, and no window rule changes that.
@@ -183,6 +249,8 @@ desktops or Windows yet: click the game after you tap the MFD.
   death; it passes over every other line, and lines about other players. What it takes stays in
   memory until the MFD closes. It never changes, copies or sends the log. Start it with
   `--no-game-log` and it doesn't open the file.
+- If you made a folder of [ship models](#ship-shapes), it reads the names in it and the model of the
+  ship you are in. It never changes or sends them.
 - Apart from those and KDE's window rules (below) it reads no other files, and it never opens or
   looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
@@ -235,8 +303,10 @@ sc-watch-mfd [options]
                          Repeatable.
   --no-game-log          Don't read the game's Game.log, where the gear and injuries on the
                          PLT page come from.
-  --page <name>          Stay on one page: flt, ship, wpn, nav, plt, sys, cfg, or perf
-                         for the second tab of sys.
+  --ship-models <folder> Your own 3D models of ships (.glb files) for the SHIP page, instead of
+                         the MFD's own shapes. The MFD comes with none.
+  --page <name>          Stay on one page: ship, nav, plt, sys, cfg, or perf for the second
+                         tab of sys.
   --list-actions         Save the list of actions the game lets apps trigger, then quit.
   --out <file>           Where --list-actions saves it (Markdown, or CSV for a .csv name).
 ```

@@ -70,10 +70,11 @@ are our own, between these.
 
 - Keys along the top as cyan outlined keys; the chosen page filled teal.
 - The title bar along the foot, with **<** and **>** stepping through the pages.
+  In a vehicle it carries the ten warning lights instead of the page's name.
 - Headings as a filled strip with a cut corner, like the OUTPUT label.
 - Bars as rows of pips.
 - On/off settings as slide switches, green when on.
-- The ten warning lights as keys: cyan when all is well, grey text when off, amber or red when
+- The ten warning lights as keys: green when all is well, grey text when off, amber or red when
   the game raises them, flashing when it flashes them.
 - Weapons as rows, with their state at the right.
 

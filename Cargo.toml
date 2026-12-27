@@ -1,6 +1,6 @@
 [package]
 name = "sc-watch-mfd"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT AND LicenseRef-StarCitizen-Developer-Terms"
@@ -16,7 +16,10 @@ demo = ["dep:sc-telemetry-mock"]
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 eframe = "0.37"
+# Unpacks the compressed ship models a player may load.
+meshopt-rs = "0.1"
 roxmltree = "0.21"
+serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 
 # The Star Citizen SDK, under the Star Citizen Developer Terms and Licence (LICENSES/).

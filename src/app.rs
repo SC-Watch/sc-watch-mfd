@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, Frame, Key, Layout, Margin, RichText, ScrollArea, Stroke, Ui,
+    self, Align, Color32, CornerRadius, Frame, Key, Layout, Margin, Rect, RichText, ScrollArea, Stroke, Ui,
     UiBuilder,
 };
 
@@ -12,13 +12,19 @@ use crate::perf::History;
 use sc_telemetry_client::stream::ConnectionStatus;
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
+use crate::alert;
+use crate::buttons::Hand;
+use crate::cockpit::Cockpit;
 use crate::config;
-use crate::control::{Desk, Game};
-use crate::deck::{self, Keys, Tap, Watch};
+use crate::control::{Desk, Game, ship};
+use crate::controls;
+use crate::deck::{self, Keys, Situation, Tap, Watch};
 use crate::demo;
+use crate::emotes;
 use crate::focus::Focus;
 use crate::foot::{self, Foot};
 use crate::gamelog::{Follower, Status};
+use crate::hangar::Hangar;
 use crate::link::{Link, Source};
 use crate::pages::{self, Page, View};
 use crate::report::{self, Report, Seen};
@@ -40,6 +46,8 @@ pub struct Settings {
     pub demo: Option<f64>,
     /// Read the game's log, for the gear and injuries on the PLT page.
     pub game_log: bool,
+    /// The player's folder of ship models, if they gave one.
+    pub ship_models: Option<std::path::PathBuf>,
 }
 
 pub struct App {
@@ -59,8 +67,10 @@ pub struct App {
     watch: Watch,
     keys: Keys,
     desk: Desk,
+    hand: Hand,
     tab: config::Tab,
     foot: Foot,
+    cockpit: Cockpit,
     /// Reads the game's log. `None` in the demo, and when the player turned it off.
     log: Option<Follower>,
     /// Keeps the game in focus, where the desktop lets the MFD.
@@ -105,8 +115,10 @@ impl App {
             watch: Watch::default(),
             keys: Keys::default(),
             desk: Desk::default(),
+            hand: Hand::default(),
             tab: config::Tab::default(),
             foot: Foot::default(),
+            cockpit: Cockpit::new(Hangar::new(settings.ship_models)),
             log,
             focus: Focus::find(),
         }
@@ -165,15 +177,7 @@ impl App {
             return;
         }
         ui.ctx().input(|i| {
-            let digits = [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-            ];
+            let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
                     self.page = page;
@@ -192,7 +196,8 @@ impl App {
         });
     }
 
-    fn soft_keys(&mut self, ui: &mut Ui) {
+    /// The keys along the top. Returns the room between those for the pages and AUTO.
+    fn soft_keys(&mut self, ui: &mut Ui) -> Rect {
         ui.horizontal(|ui| {
             for page in Page::ALL {
                 let chosen = self.page.key() == page.key();
@@ -201,12 +206,17 @@ impl App {
                     self.auto = false;
                 }
             }
+            let left = ui.cursor().left();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if soft_key(ui, "AUTO", self.auto, self.auto).clicked() {
+                let auto = soft_key(ui, "AUTO", self.auto, self.auto);
+                if auto.clicked() {
                     self.auto = true;
                 }
-            });
-        });
+                auto.rect.with_min_x(left).with_max_x(auto.rect.left() - 8.0)
+            })
+            .inner
+        })
+        .inner
     }
 
     fn status_bar(&self, ui: &mut Ui, status: &ConnectionStatus, stale: bool) {
@@ -284,6 +294,7 @@ impl App {
             ("RATE", format!("{:.1} frames/s", self.rate)),
             ("ACTIONS", actions_line(self.link.actions().as_deref())),
             ("GAME LOG", log_line(log, self.log_off())),
+            ("MODELS", self.cockpit.models()),
         ];
         if let Some(Source::Profile { file, .. }) = &self.link.source {
             lines.push(("PROFILE", file.display().to_string()));
@@ -294,7 +305,8 @@ impl App {
     /// The page, with its buttons under it.
     fn page(&mut self, ui: &mut Ui, frame: &TelemetryStreamResponse, status: &ConnectionStatus, stale: bool) {
         let now = Instant::now();
-        let deck = self.watch.now().and_then(|doing| deck::of(self.page, doing));
+        let doing = self.watch.now().unwrap_or(Situation::Menu);
+        let deck = deck::of(self.page, doing);
         if deck.is_some() || self.page == Page::Config {
             self.link.look_for_actions();
         }
@@ -310,16 +322,23 @@ impl App {
         if self.page != Page::Pilot {
             self.foot.wheel.close();
         }
+        if self.page != Page::Ship {
+            self.cockpit.wheel.close();
+        }
         if let Some(deck) = deck {
-            let foot = room.with_min_y(room.bottom() - Keys::height(deck, room.height()));
+            let foot = room.with_min_y(room.bottom() - Keys::height(room.height()));
             top = room.with_max_y(foot.top() - 8.0);
-            let (keys, desk) = (&mut self.keys, &mut self.desk);
-            let wheel = &mut self.foot.wheel;
+            let (keys, desk, hand) = (&mut self.keys, &mut self.desk, &mut self.hand);
+            let (wheel, first) = if self.page == Page::Pilot {
+                (&mut self.foot.wheel, emotes::GROUPS[0].name)
+            } else {
+                (&mut self.cockpit.wheel, controls::first(doing))
+            };
             ui.scope_builder(UiBuilder::new().max_rect(foot), |ui| {
-                match keys.page(ui, deck, room.height(), &game, desk, wheel.open, now) {
+                match keys.page(ui, deck, room.height(), &game, desk, hand, wheel.open, now) {
                     Some(Tap::Press(pressed)) => press = Some(pressed),
-                    Some(Tap::Emotes) if wheel.open => wheel.close(),
-                    Some(Tap::Emotes) => wheel.open = true,
+                    Some(Tap::Wheel) if wheel.open => wheel.close(),
+                    Some(Tap::Wheel) => wheel.open(first),
                     None => {}
                 }
             });
@@ -335,6 +354,11 @@ impl App {
         };
         ui.scope_builder(UiBuilder::new().max_rect(top), |ui| match self.page {
             Page::Config => press = config::page(ui, &mut self.tab, &game, &self.desk, now),
+            Page::Ship => {
+                let (desk, hand) = (&mut self.desk, &mut self.hand);
+                let pressed = self.cockpit.page(ui, doing, &game, desk, hand, now);
+                press = pressed.or(press);
+            }
             Page::Pilot => {
                 let view = foot::View {
                     frame,
@@ -343,7 +367,8 @@ impl App {
                     log_off,
                     stale,
                 };
-                let emote = self.foot.page(ui, &view, &game, &self.desk, now);
+                let (desk, hand) = (&mut self.desk, &mut self.hand);
+                let emote = self.foot.page(ui, &view, &game, desk, hand, now);
                 press = emote.or(press);
             }
             Page::System | Page::Performance => {
@@ -362,14 +387,15 @@ impl App {
                     focus.switch(ui);
                 }
             }
-            page => {
+            Page::Nav => {
                 // What doesn't fit over the buttons in a small window scrolls.
                 ScrollArea::vertical()
-                    .id_salt(page.key())
+                    .id_salt("nav")
                     .auto_shrink(false)
-                    .show(ui, |ui| pages::draw(ui, page, &view));
+                    .show(ui, |ui| pages::draw(ui, Page::Nav, &view));
             }
         });
+        self.hand.lift(ui.ctx());
         // The only place that sends anything to the game: a press by the player.
         if let Some(press) = press {
             let answer = self.link.trigger(press.action());
@@ -528,6 +554,7 @@ impl eframe::App for App {
             let touching = ui
                 .ctx()
                 .input(|i| i.pointer.any_down() || i.pointer.any_released());
+            self.cockpit.follow(frame);
             let situation = self.watch.follow(frame, Instant::now(), touching);
             if self.auto {
                 self.page = situation.page();
@@ -540,23 +567,35 @@ impl eframe::App for App {
         self.keyboard(ui);
         self.scale.update(ui.ctx());
 
-        let keys = Frame::new().fill(BG).inner_margin(Margin {
+        // A missile on its way turns the whole screen red, whichever page is shown.
+        let window = ui.max_rect();
+        let missile = !stale && frame.as_ref().is_some_and(alert::missile);
+        let back = if missile { Color32::TRANSPARENT } else { BG };
+        if missile {
+            alert::glow(ui, window);
+        }
+        let keys = Frame::new().fill(back).inner_margin(Margin {
             left: 10,
             right: 10,
             top: 8,
             bottom: 2,
         });
-        egui::Panel::top("soft_keys")
+        let sign = egui::Panel::top("soft_keys")
             .frame(keys)
-            .show(ui, |ui| self.soft_keys(ui));
-        let foot = Frame::new().fill(BG).inner_margin(Margin {
+            .show(ui, |ui| self.soft_keys(ui))
+            .inner;
+        let foot = Frame::new().fill(back).inner_margin(Margin {
             left: 10,
             right: 10,
             top: 0,
             bottom: 6,
         });
         egui::Panel::bottom("status").frame(foot).show(ui, |ui| {
-            let step = title_bar(ui, self.page.title());
+            // In a vehicle the lights take the place of the page's name, which its key shows too.
+            let step = match &frame {
+                Some(frame) if ship(frame).is_some() => alert::strip(ui, frame),
+                _ => title_bar(ui, self.page.title()),
+            };
             if step != 0 {
                 self.page = self.page.step(step);
                 self.auto = false;
@@ -576,19 +615,18 @@ impl eframe::App for App {
                 Some(frame) => {
                     self.page(ui, frame, &status, stale);
                     if stale {
-                        let rect = ui.max_rect();
-                        ui.painter().text(
-                            rect.right_top(),
-                            Align2::RIGHT_TOP,
-                            "NO NEW DATA",
-                            mono(theme::MID),
-                            AMBER,
-                        );
+                        alert::no_new_data(ui, ui.max_rect());
                     }
                 }
                 None => self.no_link(ui, &status),
             });
 
-        ui.ctx().request_repaint_after(Duration::from_millis(50));
+        if missile {
+            alert::redden(ui.ctx(), ui.layer_id());
+            alert::banner(ui, sign, window);
+        }
+
+        ui.ctx()
+            .request_repaint_after(Duration::from_millis(if missile { 33 } else { 50 }));
     }
 }

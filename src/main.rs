@@ -5,9 +5,13 @@
 //! Roberts Space Industries or Cloud Imperium Games.
 
 mod actions;
+mod alert;
 mod app;
+mod buttons;
+mod cockpit;
 mod config;
 mod control;
+mod controls;
 mod deck;
 #[cfg_attr(not(feature = "demo"), allow(dead_code))]
 mod demo;
@@ -16,8 +20,12 @@ mod figure;
 mod focus;
 mod foot;
 mod gamelog;
+mod hangar;
+mod holo;
+mod hulls;
 mod items;
 mod link;
+mod model;
 mod pages;
 mod perf;
 mod profile;
@@ -25,7 +33,9 @@ mod read;
 mod report;
 mod scale;
 mod theme;
+mod tiles;
 mod touch;
+mod wheel;
 mod widgets;
 
 use std::path::PathBuf;
@@ -48,8 +58,11 @@ Options:
                        in for the passphrase and the log. Can be given more than once.
   --no-game-log        Don't read the game's Game.log, where the gear and injuries on the
                        PLT page come from.
-  --page <name>        Start on a page and stay there: flt, ship, wpn, nav, plt, sys,
-                       cfg, or perf for the second tab of sys.
+  --ship-models <folder>
+                       Your own 3D models of ships (.glb files) for the SHIP page, instead of
+                       the MFD's own shapes. The README says how. The MFD comes with none.
+  --page <name>        Start on a page and stay there: ship, nav, plt, sys, cfg, or perf
+                       for the second tab of sys.
                        Without it the MFD picks the page from what you are doing.
   --list-actions       Ask the game which actions apps may trigger, print the list and save
                        it, then quit (no window). It triggers nothing.
@@ -59,7 +72,7 @@ Options:
   -V, --version        Show the version.
 
 The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
-Keys: 1-7 pick a page, the arrow keys step through them, A goes back to automatic.
+Keys: 1-5 pick a page, the arrow keys step through them, A goes back to automatic.
 Everything grows with the window; Ctrl + and Ctrl - adjust the size, Ctrl 0 resets it.
 On KDE Plasma, KEEP THE GAME IN FOCUS on the SYS page lets you tap the MFD while the game keeps
 the keyboard. It adds a window rule to KDE's list; the keys above need it off.
@@ -84,6 +97,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             page: None,
             demo: None,
             game_log: true,
+            ship_models: None,
         },
         list_actions: false,
         out: None,
@@ -108,6 +122,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                 parsed.settings.page =
                     Some(pages::Page::parse(&text).ok_or_else(|| format!("--page: no page `{text}`"))?);
             }
+            "--ship-models" => parsed.settings.ship_models = Some(PathBuf::from(value("--ship-models")?)),
             "--no-game-log" => parsed.settings.game_log = false,
             "--list-actions" => parsed.list_actions = true,
             "--out" => parsed.out = Some(PathBuf::from(value("--out")?)),
@@ -180,6 +195,10 @@ mod tests {
         assert_eq!(parsed.settings.page, None);
         assert!(parsed.settings.game_log);
         assert!(!args(&["--no-game-log"]).expect("valid").settings.game_log);
+        assert_eq!(parsed.settings.ship_models, None);
+        let parsed = args(&["--ship-models", "/ships"]).expect("valid");
+        assert_eq!(parsed.settings.ship_models, Some(PathBuf::from("/ships")));
+        assert!(args(&["--ship-models"]).is_err());
     }
 
     #[test]
