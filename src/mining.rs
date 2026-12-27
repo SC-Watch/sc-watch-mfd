@@ -29,6 +29,8 @@ const NARROW: f32 = 740.0;
 const GAP: f32 = 12.0;
 /// The scan number of a wreck.
 const WRECK: u32 = 2000;
+/// More of them together don't happen.
+const MOST_WRECKS: u32 = 15;
 const RED_FILL: Color32 = Color32::from_rgb(0x22, 0x0a, 0x10);
 
 /// What the page draws from.
@@ -88,6 +90,8 @@ pub struct Mining {
     pad: Option<(Field, Pad)>,
     /// The pad came from the one before it, and goes on to the next.
     in_turn: bool,
+    /// The last kind of rock shown, which the mass and the rest are of.
+    kind: Option<usize>,
     /// The scan number before the player typed another.
     before: Option<u32>,
     /// All ores are listed, not only those the player is after.
@@ -150,11 +154,13 @@ impl Mining {
 
     /// Shows a scan number. The mass and the rest that were typed for a rock of another kind go.
     fn show(&mut self, number: Option<u32>, facts: &Facts) {
-        let kind = |n: Option<u32>| Some(facts.identify(n?).first()?.rock);
-        let (was, is) = (kind(self.number), kind(number));
-        if was.is_some() && is.is_some() && was != is {
-            (self.mass, self.resistance, self.instability) = (None, None, None);
-            self.gadget = None;
+        let kind = number.and_then(|n| Some(facts.identify(n).first()?.rock));
+        if kind.is_some() {
+            if self.kind.is_some() && self.kind != kind {
+                (self.mass, self.resistance, self.instability) = (None, None, None);
+                self.gadget = None;
+            }
+            self.kind = kind;
         }
         self.number = number;
         self.picked = None;
@@ -880,11 +886,18 @@ impl Mining {
         card(&painter, top, ROW, LINE);
         let inner = top.shrink2(vec2(12.0, 8.0));
         let wrecks = self.number.filter(|n| n % WRECK == 0).map(|n| n / WRECK);
+        let wrecks = wrecks.filter(|n| *n <= MOST_WRECKS);
+        let groups = view.facts.rocks.iter().map(|r| r.signal * r.group.1);
+        let several = self.number > groups.max() && wrecks.is_none();
         let (title, text) = match (self.number, view.reader) {
             _ if wrecks == Some(1) => ("SALVAGE", "A wreck shows 2,000.".to_owned()),
             _ if wrecks.is_some_and(|n| n > 1) => (
                 "SALVAGE",
                 format!("Wrecks show 2,000 each: {} together.", wrecks.unwrap_or_default()),
+            ),
+            _ if several => (
+                "SEVERAL THINGS AT ONCE",
+                "Too much for one group of rocks. Get closer, or look at one of them.".to_owned(),
             ),
             (Some(_), _) => (
                 "NO ROCK HAS THIS NUMBER",
@@ -916,7 +929,7 @@ impl Mining {
         );
         let text = paragraph(&painter, &text, sans(12.0), MUTED, inner.width(), 2);
         painter.galley(inner.min + vec2(0.0, 26.0), text, MUTED);
-        let near = self.number.filter(|_| wrecks.is_none());
+        let near = self.number.filter(|_| wrecks.is_none() && !several);
         let near = near.and_then(|n| view.facts.nearest(n));
         if let Some(near) = near {
             let rock = &view.facts.rocks[near.rock];
@@ -1979,7 +1992,7 @@ mod tests {
                 mining.show(Some(facts.rocks[rock].signal * 3), &facts);
                 draw(&screen, &mut mining, &mut stash, &facts, None);
             }
-            for number in [None, Some(1), Some(2000), Some(10_000)] {
+            for number in [None, Some(1), Some(2000), Some(10_000), Some(59_000)] {
                 mining.show(number, &facts);
                 draw(&screen, &mut mining, &mut stash, &facts, None);
             }
@@ -2005,6 +2018,8 @@ mod tests {
         mining.hear(&reads(6340), &facts, &stash);
         assert_eq!((mining.number, mining.mass), (Some(6340), Some(7000.0)));
         // What the player types holds while the reader says nothing new.
+        mining.show(Some(2000), &facts);
+        assert_eq!(mining.mass, Some(7000.0), "a wreck is no other rock");
         mining.show(Some(4240), &facts);
         assert_eq!(mining.mass, None, "that was of another rock");
         mining.hear(&reads(6340), &facts, &stash);
