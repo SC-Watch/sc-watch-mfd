@@ -14,8 +14,8 @@ connections: no updates, analytics or crash reports. It reads one value from you
 telemetry passphrase, keeps it in memory only, and never writes it down, logs it or shows it. For
 the on-foot page it reads the game's `Game.log`, and takes from it only your own character's items,
 injuries, treatment and death. Those stay in memory; it never changes, copies or sends the log, and
-`--no-game-log` turns it off. If you made a folder of your own ship models, it reads the names in it
-and the model of the ship you are in. It saves no history and writes only two things, when you ask for
+`--no-game-log` turns it off. For ship models of your own it looks at the names of the files in its
+own folder and its `ships` folder, and reads the model of the ship you are in. It saves no history and writes only two things, when you ask for
 them: the action list with `--list-actions`, and, on KDE Plasma, one rule in KDE's window rules
 with *KEEP THE GAME IN FOCUS* (it reads those rules to show whether that is on). The two-minute
 performance graphs live in memory only.

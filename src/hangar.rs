@@ -32,17 +32,20 @@ enum News {
     Problem(String),
 }
 
-/// The folder of models.
+/// A model file.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Folder {
-    /// The usual one isn't there: the player wants none.
-    None,
-    /// The player's folder, and how many models it has, or `None` if it can't be read.
-    Some(PathBuf, Option<usize>),
+struct Model {
+    path: PathBuf,
+    /// Its file name.
+    name: String,
 }
 
+/// A folder to look for models in, and how many it had at the start, or `None` if it can't be read.
+type Place = (PathBuf, Option<usize>);
+
 pub struct Hangar {
-    folder: Folder,
+    /// The one folder the player gave, or else those of the usual ones that have models.
+    places: Vec<Place>,
     wanted: Option<Wanted>,
     texture: Option<TextureHandle>,
     work: Option<Receiver<News>>,
@@ -65,14 +68,41 @@ pub fn usual_folder() -> Option<PathBuf> {
     Some(data?.join("sc-watch-mfd").join("ships"))
 }
 
-/// The models of a folder: the file names less `.glb`.
-fn models(folder: &Path) -> Option<Vec<String>> {
-    let names = std::fs::read_dir(folder)
-        .ok()?
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| ending(name) == Some("glb"))
-        .collect();
-    Some(names)
+/// The folder the program is in, where a player may put models too.
+fn program_folder() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.to_owned())
+}
+
+/// The models a player put in a folder: loose, in folders in it, as unpacking archives makes them,
+/// or in those of its `ships` folder.
+fn models(folder: &Path) -> Option<Vec<Model>> {
+    let mut found = Vec::new();
+    gather(folder, true, &mut found).ok()?;
+    // Most have no such folder.
+    let _ = gather(&folder.join("ships"), true, &mut found);
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found.dedup();
+    Some(found)
+}
+
+fn gather(folder: &Path, deeper: bool, found: &mut Vec<Model>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let path = entry.path();
+        if ending(&name).is_some() {
+            found.push(Model { path, name });
+        } else if deeper
+            && !name.starts_with('.')
+            && entry.file_type().is_ok_and(|t| !t.is_file())
+            && path.is_dir()
+        {
+            // One that can't be read has none for us.
+            let _ = gather(&path, false, found);
+        }
+    }
+    Ok(())
 }
 
 /// The end of a file name if it is that of a model.
@@ -83,7 +113,7 @@ fn ending(name: &str) -> Option<&'static str> {
 
 /// The file for a ship: one with its class name, or else the nearest of the same maker and model,
 /// such as another of its variants.
-fn nearest<'a>(class: &str, files: &'a [String]) -> Option<&'a String> {
+fn nearest<'a>(class: &str, files: &'a [Model]) -> Option<&'a Model> {
     let class = class.to_ascii_lowercase();
     let parts: Vec<&str> = class.split('_').filter(|p| !p.is_empty()).collect();
     let stem = |file: &str| file[..file.len() - 4].to_ascii_lowercase();
@@ -103,14 +133,17 @@ fn nearest<'a>(class: &str, files: &'a [String]) -> Option<&'a String> {
             if !whole && parts[length..].iter().any(|p| p.len() == 1) {
                 break;
             }
-            let fits = |file: &&String| {
-                let stem = stem(file);
+            let fits = |file: &&Model| {
+                let stem = stem(&file.name);
                 (stem == name
                     || (parts.len() > 1
                         && stem.strip_prefix(&name).is_some_and(|rest| rest.starts_with('_'))))
                     && (!same_mark || mark(&stem) == mark(&class))
             };
-            let found = files.iter().filter(fits).min_by_key(|file| (file.len(), *file));
+            let found = files
+                .iter()
+                .filter(fits)
+                .min_by_key(|file| (file.name.len(), &file.name, &file.path));
             if found.is_some() {
                 return found;
             }
@@ -120,7 +153,7 @@ fn nearest<'a>(class: &str, files: &'a [String]) -> Option<&'a String> {
 }
 
 /// Draws the ship of the MFD's own shapes, then the player's model of it if there is one.
-fn work(wanted: &Wanted, folder: Option<&Path>, tell: &Sender<News>) {
+fn work(wanted: &Wanted, places: &[PathBuf], tell: &Sender<News>) {
     let own = hulls::shape(&wanted.class, wanted.kind);
     // An error means nobody waits for the picture any more.
     if tell
@@ -132,18 +165,16 @@ fn work(wanted: &Wanted, folder: Option<&Path>, tell: &Sender<News>) {
     {
         return;
     }
-    let Some((folder, files)) = folder.and_then(|f| Some((f, models(f)?))) else {
-        return;
-    };
+    let files: Vec<Model> = places.iter().filter_map(|p| models(p)).flatten().collect();
     let Some(file) = nearest(&wanted.class, &files) else {
         return;
     };
     // The library that unpacks a model stops the thread on some broken files.
-    let drawn = catch_unwind(AssertUnwindSafe(|| load(&folder.join(file), wanted)))
+    let drawn = catch_unwind(AssertUnwindSafe(|| load(&file.path, wanted)))
         .unwrap_or_else(|_| Err("it is broken".to_owned()));
     let news = match drawn {
-        Ok(picture) => News::Picture(picture, Some(file.clone())),
-        Err(problem) => News::Problem(format!("{file}: {problem}.")),
+        Ok(picture) => News::Picture(picture, Some(file.name.clone())),
+        Err(problem) => News::Problem(format!("{}: {problem}.", file.name)),
     };
     let _ = tell.send(news);
 }
@@ -162,12 +193,21 @@ fn load(file: &Path, wanted: &Wanted) -> Result<ColorImage, String> {
 impl Hangar {
     /// `folder` is the one the player gave, if any.
     pub fn new(folder: Option<PathBuf>) -> Self {
-        let folder = folder.or_else(|| usual_folder().filter(|f| f.is_dir()));
+        let count = |folder: PathBuf| {
+            let count = models(&folder).map(|m| m.len());
+            (folder, count)
+        };
+        let places = match folder {
+            Some(given) => vec![count(given)],
+            None => [program_folder(), usual_folder()]
+                .into_iter()
+                .flatten()
+                .map(count)
+                .filter(|(_, count)| count.is_some_and(|n| n > 0))
+                .collect(),
+        };
         Self {
-            folder: folder.map_or(Folder::None, |f| {
-                let count = models(&f).map(|m| m.len());
-                Folder::Some(f, count)
-            }),
+            places,
             wanted: None,
             texture: None,
             work: None,
@@ -216,14 +256,11 @@ impl Hangar {
 
     fn start(&mut self, wanted: &Wanted) {
         let (tell, told) = channel();
-        let folder = match &self.folder {
-            Folder::Some(folder, _) => Some(folder.clone()),
-            Folder::None => None,
-        };
+        let places: Vec<PathBuf> = self.places.iter().map(|(folder, _)| folder.clone()).collect();
         let wanted = wanted.clone();
         let started = std::thread::Builder::new()
             .name("ship picture".to_owned())
-            .spawn(move || work(&wanted, folder.as_deref(), &tell));
+            .spawn(move || work(&wanted, &places, &tell));
         // Without the thread there is no picture, and nothing else is wrong.
         self.work = started.is_ok().then_some(told);
     }
@@ -252,28 +289,30 @@ impl Hangar {
 
     /// A line on the player's models for the SYS page.
     pub fn line(&self) -> String {
-        let (folder, count) = match &self.folder {
-            Folder::None => {
-                return usual_folder().map_or_else(
-                    || "none".to_owned(),
-                    |f| format!("none (yours would go in {})", f.display()),
-                );
-            }
-            Folder::Some(folder, None) => return format!("can't read {}", folder.display()),
-            Folder::Some(folder, Some(count)) => (folder.display(), count),
-        };
+        if self.places.is_empty() {
+            return usual_folder().map_or_else(
+                || "none".to_owned(),
+                |f| format!("none (yours would go beside the program, or in {})", f.display()),
+            );
+        }
+        let places: Vec<String> = self
+            .places
+            .iter()
+            .map(|(folder, count)| match count {
+                Some(count) => format!("{count} in {}", folder.display()),
+                None => format!("can't read {}", folder.display()),
+            })
+            .collect();
+        let places = places.join(" and ");
         match &self.model {
             Some(Err(problem)) => problem.clone(),
-            Some(Ok(file)) => format!("{file}, 1 of {count} in {folder}"),
+            Some(Ok(file)) => format!("{file}, 1 of {places}"),
             // The class name is what a file for this ship would be called.
             None => match &self.wanted {
                 Some(ship) if self.work.is_none() && !ship.class.is_empty() => {
-                    format!(
-                        "none for {}, {count} in {folder}",
-                        ship.class.to_ascii_lowercase()
-                    )
+                    format!("none for {}, {places}", ship.class.to_ascii_lowercase())
                 }
-                _ => format!("{count} in {folder}"),
+                _ => places,
             },
         }
     }
@@ -285,13 +324,13 @@ mod tests {
     use eframe::egui::{pos2, vec2};
     use std::time::{Duration, Instant};
 
-    fn find<'a>(class: &str, files: &'a [String]) -> Option<&'a str> {
-        nearest(class, files).map(String::as_str)
+    fn find<'a>(class: &str, files: &'a [Model]) -> Option<&'a str> {
+        nearest(class, files).map(|m| m.name.as_str())
     }
 
     #[test]
     fn a_ship_finds_its_file_or_that_of_a_sister() {
-        let files: Vec<String> = [
+        let files: Vec<Model> = [
             "aegs_gladius.glb",
             "anvl_hornet_f7a_mk2.glb",
             "ANVL_Hornet_F7C.GLB",
@@ -301,7 +340,10 @@ mod tests {
             "rsi_aurora_gs_cl.glb",
             "rsi_aurora_mk2.glb",
         ]
-        .map(str::to_owned)
+        .map(|name| Model {
+            path: name.into(),
+            name: name.to_owned(),
+        })
         .into();
         for (class, file) in [
             ("AEGS_Gladius", Some("aegs_gladius.glb")),
@@ -362,6 +404,33 @@ mod tests {
         assert!(wait(&mut hangar, "NEW_Brick"));
         assert!(matches!(&hangar.model, Some(Err(why)) if why.contains("no .glb")));
         assert!(hangar.line().contains("new_brick.glb"));
+    }
+
+    #[test]
+    fn models_are_found_loose_and_in_the_folders_archives_make() {
+        let folder = tempfile::tempdir().expect("a folder");
+        for file in [
+            "sc-watch-mfd",
+            "loose.glb",
+            "licenses/a.html",
+            "holo-1/one.glb",
+            "holo-1/deeper/not_this.glb",
+            ".staging/not_this.glb",
+            "ships/two.GLB",
+            "ships/holo-2/three.glb",
+        ] {
+            let path = folder.path().join(file);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("made");
+            std::fs::write(path, b"").expect("written");
+        }
+        let mut names: Vec<String> = models(folder.path())
+            .expect("readable")
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["loose.glb", "one.glb", "three.glb", "two.GLB"]);
+        assert_eq!(models(&folder.path().join("none")), None);
     }
 
     #[test]

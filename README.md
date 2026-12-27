@@ -120,9 +120,12 @@ like the ship itself.
 
 If you have 3D models of your own, the MFD can show those instead:
 
-1. Make a folder for them: `~/.local/share/sc-watch-mfd/ships` on Linux, or
-   `%APPDATA%\sc-watch-mfd\ships` on Windows. The MFD looks there when it starts. For another place,
-   start it with `--ship-models <folder>`.
+1. Put them in the MFD's own folder, where its program is: loose, in a folder named `ships`, or in the
+   folders that unpacking an archive makes (archives themselves aren't read). With SC All-In-One that
+   is `modules/mfd` beside SC All-In-One. Updates leave them there, but *Remove* on its Modules page
+   deletes them with the MFD. A place that no removal touches is `~/.local/share/sc-watch-mfd/ships`
+   on Linux, or `%APPDATA%\sc-watch-mfd\ships` on Windows. The MFD looks in both when it starts. For
+   another place, start it with `--ship-models <folder>`.
 2. Save each ship as one glTF binary file (`.glb`), nose toward **−Z** and top toward **+Y**. In
    Blender the nose points to **+Y** and the top to **+Z**, and its glTF exporter does the rest. Leave
    Draco compression off; meshopt compression works. The scale doesn't matter.
@@ -249,8 +252,9 @@ desktops or Windows yet: click the game after you tap the MFD.
   death; it passes over every other line, and lines about other players. What it takes stays in
   memory until the MFD closes. It never changes, copies or sends the log. Start it with
   `--no-game-log` and it doesn't open the file.
-- If you made a folder of [ship models](#ship-shapes), it reads the names in it and the model of the
-  ship you are in. It never changes or sends them.
+- For [ship models](#ship-shapes) of yours, it looks at the names of the files in its own folder and in
+  `sc-watch-mfd/ships`, or in the folder you gave, and in the folders in them. It reads the model of
+  the ship you are in. It never changes or sends any.
 - Apart from those and KDE's window rules (below) it reads no other files, and it never opens or
   looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
