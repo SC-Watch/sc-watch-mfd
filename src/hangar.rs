@@ -74,12 +74,16 @@ fn program_folder() -> Option<PathBuf> {
 }
 
 /// The models a player put in a folder: loose, in folders in it, as unpacking archives makes them,
-/// or in those of its `ships` folder.
+/// or in those of its `ships` folder, in capitals or not.
 fn models(folder: &Path) -> Option<Vec<Model>> {
     let mut found = Vec::new();
     gather(folder, true, &mut found).ok()?;
-    // Most have no such folder.
-    let _ = gather(&folder.join("ships"), true, &mut found);
+    for entry in std::fs::read_dir(folder).ok()?.flatten() {
+        if entry.file_name().eq_ignore_ascii_case("ships") {
+            // One that can't be read has none for us.
+            let _ = gather(&entry.path(), true, &mut found);
+        }
+    }
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found.dedup();
     Some(found)
@@ -416,8 +420,8 @@ mod tests {
             "holo-1/one.glb",
             "holo-1/deeper/not_this.glb",
             ".staging/not_this.glb",
-            "ships/two.GLB",
-            "ships/holo-2/three.glb",
+            "Ships/two.GLB",
+            "Ships/holo-2/three.glb",
         ] {
             let path = folder.path().join(file);
             std::fs::create_dir_all(path.parent().expect("a parent")).expect("made");

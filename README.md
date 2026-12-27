@@ -120,12 +120,12 @@ like the ship itself.
 
 If you have 3D models of your own, the MFD can show those instead:
 
-1. Put them in the MFD's own folder, where its program is: loose, in a folder named `ships`, or in the
-   folders that unpacking an archive makes (archives themselves aren't read). With SC All-In-One that
-   is `modules/mfd` beside SC All-In-One. Updates leave them there, but *Remove* on its Modules page
-   deletes them with the MFD. A place that no removal touches is `~/.local/share/sc-watch-mfd/ships`
-   on Linux, or `%APPDATA%\sc-watch-mfd\ships` on Windows. The MFD looks in both when it starts. For
-   another place, start it with `--ship-models <folder>`.
+1. Put them in the MFD's own folder, where its program is: loose, in a folder named `ships` or `Ships`,
+   or in the folders that unpacking an archive makes (archives themselves aren't read). With
+   SC All-In-One that is `modules/mfd` beside SC All-In-One. Updates leave them there, but *Remove* on
+   its Modules page deletes them with the MFD. A place that no removal touches is
+   `~/.local/share/sc-watch-mfd/ships` on Linux, or `%APPDATA%\sc-watch-mfd\ships` on Windows. The MFD
+   looks in both when it starts. For another place, start it with `--ship-models <folder>`.
 2. Save each ship as one glTF binary file (`.glb`), nose toward **−Z** and top toward **+Y**. In
    Blender the nose points to **+Y** and the top to **+Z**, and its glTF exporter does the rest. Leave
    Draco compression off; meshopt compression works. The scale doesn't matter.
