@@ -149,6 +149,18 @@ pub fn put_galley(painter: &Painter, at: Pos2, align: Align2, line: Arc<Galley>,
     rect
 }
 
+/// The size of a page that scrolls when it needs more height than there is. It then leaves room for the
+/// bar, which lies over the page.
+pub fn page_size(ui: &Ui, needs: f32) -> Vec2 {
+    // All of it would be a hair too much after rounding, and bring the bar.
+    let (width, height) = (ui.available_width(), ui.available_height() - 1.0);
+    if needs > height {
+        vec2(width - 9.0, needs)
+    } else {
+        vec2(width, height)
+    }
+}
+
 /// Splits a rectangle into columns of these shares of its width.
 pub fn columns<const N: usize>(rect: Rect, gap: f32, shares: [f32; N]) -> [Rect; N] {
     #[allow(clippy::cast_precision_loss)]

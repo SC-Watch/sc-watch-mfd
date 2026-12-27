@@ -12,8 +12,8 @@ use crate::breaking::{self, Deposit, Fitted, Verdict};
 use crate::control::ship;
 use crate::facts::{By, Facts, Match, Miner, Rock, scu};
 use crate::panel::{
-    AMBER_FILL, Counts, Look, Pad, Sure, Typed, bare, card, cell, columns, key, key_with, put, row_key, rows,
-    star, take,
+    AMBER_FILL, Counts, Look, Pad, Sure, Typed, bare, card, cell, columns, key, key_with, page_size, put,
+    row_key, rows, star, take,
 };
 use crate::read;
 use crate::scan::Reader;
@@ -180,8 +180,8 @@ impl Mining {
             .show(ui, |ui| {
                 let narrow = ui.available_width() < NARROW && self.sheet == Sheet::Rock;
                 let one = ui.available_height().max(LEAST);
-                let height = if narrow { one + GAP + LEAST * 0.8 } else { one };
-                let size = vec2(ui.available_width(), height);
+                let needs = if narrow { one + GAP + LEAST * 0.8 } else { LEAST };
+                let size = page_size(ui, needs);
                 let (room, _) = ui.allocate_exact_size(size, Sense::hover());
                 match self.sheet {
                     Sheet::Rock if narrow => {

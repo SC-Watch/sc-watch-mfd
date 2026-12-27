@@ -10,8 +10,8 @@ use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 use crate::facts::{Amount, Blueprint, By, Facts, Source, duration, scu};
 use crate::panel::{
-    AMBER_FILL, Counts, LETTERS, Look, Pad, Sure, Typed, bare, card, cell, columns, key, letters, put,
-    row_key, rows, star, take, tick,
+    AMBER_FILL, Counts, LETTERS, Look, Pad, Sure, Typed, bare, card, cell, columns, key, letters, page_size,
+    put, row_key, rows, star, take, tick,
 };
 use crate::read;
 use crate::stash::{Known, Stash};
@@ -200,8 +200,7 @@ impl Blueprints {
             .id_salt("blueprints")
             .auto_shrink(false)
             .show(ui, |ui| {
-                let size = vec2(ui.available_width(), ui.available_height().max(LEAST));
-                let (mut rest, _) = ui.allocate_exact_size(size, Sense::hover());
+                let (mut rest, _) = ui.allocate_exact_size(page_size(ui, LEAST), Sense::hover());
                 let top = take(&mut rest, 42.0, 8.0);
                 self.tabs(ui, top, view.facts, stash);
                 if self.tab == Tab::Hunt {
