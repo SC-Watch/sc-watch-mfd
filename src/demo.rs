@@ -17,6 +17,7 @@ use sc_telemetry_proto::v1::{
     vehicle_door_state::DoorLockState, vehicle_door_state::DoorOpenState,
 };
 
+use crate::cstone::Get;
 use crate::gamelog::{Body, Part, Status};
 use crate::scan::Reader;
 use crate::stash::{Job, Stash};
@@ -302,6 +303,121 @@ pub fn stash(now: i64) -> Stash {
     stash.add_job(job(&[("Stileron", 11.0), ("Gold", 3.4)], 95, 80));
     stash.add_job(job(&[("Quantainium", 18.5)], 40, 142));
     stash
+}
+
+/// What the SHOPS page asks in the demo, in place of the real site, which hears nothing of it. The
+/// prices are invented.
+pub fn site() -> Get {
+    const MEDPEN: &str = "7d50411f-088c-4c99-b85a-a6eaf95504c3";
+    const ITEMS: [(&str, &str, bool); 16] = [
+        (MEDPEN, "MedPen (Hemozal)", true),
+        ("26838ca7-418a-47d2-8429-7339ebbb8993", "Omnisky III Cannon", true),
+        ("1893e596-acaf-49bc-b367-e43e99c2925f", "Omnisky VI Cannon", true),
+        ("95c85f25-ccd9-402e-b02a-522f5a97a654", "Omnisky IX Cannon", true),
+        ("cf57c4df-0fed-40bb-9771-10fc7853d8f9", "Omnisky XII Cannon", true),
+        ("c778d7c0-116a-4597-a32e-2bbf7f6b7c17", "Omnisky XV Cannon", true),
+        (
+            "1901415b-cfbd-49fb-82f8-42eff2c11f01",
+            "Omnisky XVIII Cannon",
+            true,
+        ),
+        ("02d4cd2e-fa98-4086-aee1-6b2dfce8ea27", "P4-AR Rifle", true),
+        (
+            "1f8845fb-22de-4c73-b6e6-ed1d1b066808",
+            "P4-AR Magazine (40 cap)",
+            true,
+        ),
+        (
+            "992e922f-8c21-41dd-b1b6-c2753c74c97b",
+            "P4-AR \"Warhawk\" Rifle",
+            true,
+        ),
+        (
+            "9aded579-9c99-4c61-8f70-d0f5c1b177c8",
+            "P4-AR \"Blacklist\" Rifle",
+            false,
+        ),
+        (
+            "d1ee5dad-55aa-4442-8527-99abd7a73ef6",
+            "P4-AR \"Fortuna\" Rifle",
+            false,
+        ),
+        (
+            "81e1a10a-c7bd-401f-92e1-284115dcd6e1",
+            "Helix I Mining Laser",
+            true,
+        ),
+        ("94807046-b89e-422d-8bbc-f914b1cbc08d", "Mirage", false),
+        ("0baaf20a-460e-4668-84f2-d09f9d31b492", "FR-66", true),
+        ("2f9fad1d-f591-4e69-ae64-af5ba0a883f7", "NDB-30 Repeater", true),
+    ];
+    // A place, whether it has all or only what heals, and what it asks more than the cheapest.
+    const PLACES: [(&str, bool, u64); 14] = [
+        ("Nyx - Levski - Sublevel 01 - Mercy hospital - Pharmacy", false, 5),
+        (
+            "Nyx - Levski - Sublevel 02 - Grand Barter Market - Conscientious objects",
+            true,
+            12,
+        ),
+        (
+            "Nyx > Pyro Jump Point - Pyro Gateway - Galleria - Ship Weapons",
+            true,
+            4,
+        ),
+        ("Pyro - Bloom - Orbituary - Clinic - medical_shop", false, 9),
+        ("Pyro - PYR2-L4 - Checkmate - Shops - Guns", true, 9),
+        (
+            "Pyro - Terminus - Ruin Station - Marketplace - shop_terminal",
+            true,
+            7,
+        ),
+        (
+            "Stanton - ArcCorp - Area18 - Plaza - IO-North tower - Centermass",
+            true,
+            4,
+        ),
+        (
+            "Stanton - ArcCorp - Area18 - Plaza - Medical Unit - Pharmacy",
+            false,
+            2,
+        ),
+        ("Stanton - CRU-L5 - Galleria - Ship Weapons", true, 0),
+        ("Stanton - CRU-L1 - Galleria - Pharmacy", false, 0),
+        (
+            "Stanton - Crusader - Orison - Providence Industrial Platform - Cousin Crows",
+            true,
+            0,
+        ),
+        ("Stanton - HUR-L3 - Galleria - Ship Weapons", true, 0),
+        (
+            "Stanton - Hurston - Lorville - Workers District - Tammany And Sons",
+            true,
+            3,
+        ),
+        (
+            "Stanton - microTech - New Babbage - The Commons - Plaza - Centermass",
+            true,
+            4,
+        ),
+    ];
+    std::sync::Arc::new(|path| {
+        let Some(id) = path.strip_prefix("/Search/") else {
+            let items =
+                ITEMS.map(|(id, name, sold)| serde_json::json!({"id": id, "name": name, "Sold": sold}));
+            return Ok(serde_json::Value::from(items.to_vec()).to_string());
+        };
+        let i = ITEMS.iter().position(|item| item.0 == id).unwrap_or_default() as u64;
+        let base = if id == MEDPEN { 200 } else { 900 * (i * i + 3) };
+        let rows = PLACES.iter().filter(|p| p.1 || id == MEDPEN).map(|(place, _, more)| {
+            let price = base + base * more / 100;
+            let place = place.replace('&', "&amp;").replace('>', "&gt;");
+            let month = 1 + (i + more) % 12;
+            format!(
+                "<tr><td><a href=\"/Location1/{place}\">{place}</a></td><td>{price}</td><td>2956-{month:02}-04</td></tr>"
+            )
+        });
+        Ok(rows.collect())
+    })
 }
 
 /// What the game's log would say in the demo, which never reads a real one.

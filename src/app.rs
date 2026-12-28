@@ -19,6 +19,7 @@ use crate::cockpit::Cockpit;
 use crate::config;
 use crate::control::{Desk, Game, ship};
 use crate::controls;
+use crate::cstone::{self, Finder};
 use crate::deck::{self, Keys, Situation, Tap, Watch};
 use crate::demo;
 use crate::emotes;
@@ -34,6 +35,7 @@ use crate::received::Watcher;
 use crate::report::{self, Report, Seen};
 use crate::scale::Scale;
 use crate::scan::Scan;
+use crate::shops::{self, Shops};
 use crate::stash::{self, Stash};
 use crate::theme::{
     self, AMBER, BG, BRIGHT, CYAN, DIM, LINE, MUTED, PANEL, RED, ROUND, ROW, TEAL, mono, sans,
@@ -85,6 +87,7 @@ pub struct App {
     stash: Stash,
     mining: Mining,
     blueprints: Blueprints,
+    shops: Shops,
     /// Finds the blueprints the player received in the game's logs. `None` as for `log`.
     received: Option<Watcher>,
     scan: Scan,
@@ -114,6 +117,11 @@ impl App {
             demo::stash(unix_ms())
         } else {
             Stash::load(stash::folder().map(|f| f.join("player.json")))
+        };
+        let shops = if settings.demo.is_some() {
+            Shops::new(Finder::new(demo::site(), None), true)
+        } else {
+            Shops::new(Finder::new(cstone::web(), stash::folder()), false)
         };
         let received = log
             .is_some()
@@ -153,6 +161,7 @@ impl App {
             stash,
             mining,
             blueprints: Blueprints::default(),
+            shops,
             received,
             scan: Scan::usual(),
             focus: Focus::find(),
@@ -220,6 +229,7 @@ impl App {
                 Key::Num5,
                 Key::Num6,
                 Key::Num7,
+                Key::Num8,
             ];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
@@ -244,6 +254,7 @@ impl App {
         match self.page {
             Page::Mining => self.mining.typing(),
             Page::Blueprints => self.blueprints.typing(),
+            Page::Shops => self.shops.typing(),
             _ => false,
         }
     }
@@ -264,6 +275,10 @@ impl App {
                 let auto = soft_key(ui, "AUTO", self.auto, self.auto, least);
                 if auto.clicked() {
                     self.auto = true;
+                    // Typing holds the page, but not against this key.
+                    self.mining.leave();
+                    self.blueprints.leave();
+                    self.shops.leave();
                 }
                 auto.rect.with_min_x(left).with_max_x(auto.rect.left() - 8.0)
             })
@@ -399,7 +414,7 @@ impl App {
                 }
             });
         }
-        if matches!(self.page, Page::Mining | Page::Blueprints) {
+        if self.page.is_of_the_mfd() {
             ui.scope_builder(UiBuilder::new().max_rect(top), |ui| self.gathering(ui, frame));
         }
         let contract = self.link.contract();
@@ -447,7 +462,7 @@ impl App {
                 }
             }
             // Drawn above.
-            Page::Mining | Page::Blueprints => {}
+            Page::Mining | Page::Blueprints | Page::Shops => {}
             Page::Nav => {
                 // What doesn't fit over the buttons in a small window scrolls.
                 ScrollArea::vertical()
@@ -464,8 +479,20 @@ impl App {
         }
     }
 
-    /// The pages for mining and blueprints, which the telemetry has nothing for.
+    /// The pages for mining, blueprints and shops, which the telemetry has nothing for.
     fn gathering(&mut self, ui: &mut Ui, frame: &TelemetryStreamResponse) {
+        if self.page == Page::Shops {
+            let view = shops::View {
+                frame,
+                facts: self.facts.as_ref().ok(),
+                now: unix_ms(),
+            };
+            if let Some(blueprint) = self.shops.page(ui, &view) {
+                self.blueprints.open(&blueprint);
+                self.page = Page::Blueprints;
+            }
+            return;
+        }
         let facts = match &self.facts {
             Ok(facts) => facts,
             Err(problem) => {
@@ -491,8 +518,16 @@ impl App {
             };
             self.mining.page(ui, &view, &mut self.stash);
         } else {
-            let view = blueprints::View { frame, facts };
-            self.blueprints.page(ui, &view, &mut self.stash);
+            let sold = |id: &str| self.shops.is_sold(id);
+            let view = blueprints::View {
+                frame,
+                facts,
+                sold: &sold,
+            };
+            if let Some((id, name)) = self.blueprints.page(ui, &view, &mut self.stash) {
+                self.shops.show(&id, &name);
+                self.page = Page::Shops;
+            }
         }
         if let Some(problem) = &self.stash.problem {
             let at = ui.max_rect().center_bottom();
@@ -668,7 +703,8 @@ impl eframe::App for App {
             if let Ok(facts) = &self.facts {
                 self.mining.board(frame, facts, &mut self.stash);
             }
-            if self.auto && !self.typing() {
+            // AUTO never picks SHOPS, so there it was just pressed.
+            if self.auto && (self.page == Page::Shops || !self.typing()) {
                 self.page = situation.page();
             }
         }
@@ -677,6 +713,9 @@ impl eframe::App for App {
         }
         if self.page != Page::Blueprints {
             self.blueprints.leave();
+        }
+        if self.page != Page::Shops {
+            self.shops.leave();
         }
         while let Some(news) = self.received.as_ref().and_then(Watcher::news) {
             self.stash.hear(&news.channel, &news.names, &news.files);
@@ -740,7 +779,7 @@ impl eframe::App for App {
                     }
                 }
                 // These say what they say without the game too.
-                None if matches!(self.page, Page::Mining | Page::Blueprints) => {
+                None if self.page.is_of_the_mfd() => {
                     self.gathering(ui, &TelemetryStreamResponse::default());
                 }
                 None => self.no_link(ui, &status),

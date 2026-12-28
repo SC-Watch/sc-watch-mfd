@@ -14,6 +14,7 @@ mod cockpit;
 mod config;
 mod control;
 mod controls;
+mod cstone;
 mod deck;
 #[cfg_attr(not(feature = "demo"), allow(dead_code))]
 mod demo;
@@ -39,6 +40,7 @@ mod received;
 mod report;
 mod scale;
 mod scan;
+mod shops;
 mod stash;
 mod theme;
 mod tiles;
@@ -70,7 +72,7 @@ Options:
                        Your own 3D models of ships (.glb files) for the SHIP page, instead of
                        the MFD's own shapes. The README says how. The MFD comes with none.
   --page <name>        Start on a page and stay there: ship, nav, plt, mining, blueprints,
-                       sys, cfg, or perf for the second tab of sys.
+                       shops, sys, cfg, or perf for the second tab of sys.
                        Without it the MFD picks the page from what you are doing.
   --list-actions       Ask the game which actions apps may trigger, print the list and save
                        it, then quit (no window). It triggers nothing.
@@ -80,7 +82,7 @@ Options:
   -V, --version        Show the version.
 
 The passphrase comes from SC_TELEMETRY_PASSPHRASE if set, else from your game profile.
-Keys: 1-7 pick a page, the arrow keys step through them, A goes back to automatic.
+Keys: 1-8 pick a page, the arrow keys step through them, A goes back to automatic.
 Everything grows with the window; Ctrl + and Ctrl - adjust the size, Ctrl 0 resets it.
 On KDE Plasma, KEEP THE GAME IN FOCUS on the SYS page lets you tap the MFD while the game keeps
 the keyboard. It adds a window rule to KDE's list; the keys above need it off.

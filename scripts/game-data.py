@@ -5,7 +5,8 @@ community's data repository (https://github.com/StarCitizenWiki/scunpacked-data)
     git clone --filter=blob:none --no-checkout https://github.com/StarCitizenWiki/scunpacked-data
     cd scunpacked-data
     git sparse-checkout set --no-cone /resources /blueprints.json '/contracts/*.json' \\
-        '/items/mining_*.json' '/ships/*.json'
+        '/items/mining_*.json' '/ships/*.json' '/items/cool_*.json' '/items/powr_*.json' \\
+        '/items/qdrv_*.json' '/items/radr_*.json' '/items/shld_*.json'
     git checkout
     cd ..; python3 -I scripts/game-data.py scunpacked-data data/game-data.json
 
@@ -41,6 +42,8 @@ KINDS = {
     "Char_Armor_Torso": "TORSO ARMOUR", "Char_Armor_Arms": "ARM ARMOUR", "Char_Armor_Legs": "LEG ARMOUR",
     "Char_Armor_Backpack": "BACKPACK", "Char_Armor_Undersuit": "UNDERSUIT",
 }
+# Those with a grade and a class.
+PARTS = ("POWER PLANT", "COOLER", "SHIELD", "RADAR", "QUANTUM DRIVE")
 
 
 def load(path):
@@ -254,6 +257,21 @@ def effect(modifier):
     return [modifier["Name"], "%", points] if any(v for _, v in points) else None
 
 
+def rating(root, made):
+    """The grade and class of a part of a ship, as its description in the game gives them. (The size in
+    there is wrong for some, so that comes from the item itself.)"""
+    def texts(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, (dict, list)):
+            for one in value.values() if isinstance(value, dict) else value:
+                yield from texts(one)
+    item = load(root / "items" / f"{made['Class'].lower()}.json")
+    said = next((t for t in texts(item) if re.search(r"^(Class|Grade):", t, re.M)), "")
+    found = dict(re.findall(r"^(Class|Grade):[ \xa0]*(\w+)", said, re.M))
+    return {k.lower(): v for k, v in found.items()}
+
+
 def blueprints(root):
     missions, by_blueprint = giving(root)
     found, effects = {}, {}
@@ -274,7 +292,8 @@ def blueprints(root):
             numbers = [effects.setdefault(json.dumps(c), len(effects)) for c in changes]
             needs.append([part, material, scu, pieces, least, numbers])
         new = {
-            "name": name, "kind": kind, "size": int(size.group(1)) if size and not personal else None,
+            "name": name, "id": made["UUID"], "kind": kind, "size": int(size.group(1)) if size and not personal else None,
+            **(rating(root, made) if kind in PARTS else {}),
             "seconds": tier["CraftTimeSeconds"], "needs": needs,
             "start": bool(blueprint["Availability"]["Default"]),
             "event": any("Xenothreat" in p["Key"] for p in blueprint["Availability"]["RewardPools"]),

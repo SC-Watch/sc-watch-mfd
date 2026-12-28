@@ -1,6 +1,6 @@
 [package]
 name = "sc-watch-mfd"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT AND LicenseRef-StarCitizen-Developer-Terms"
@@ -19,8 +19,11 @@ eframe = "0.37"
 # Unpacks the compressed ship models a player may load.
 meshopt-rs = "0.1"
 roxmltree = "0.21"
+# Asks the item finder of the SHOPS page. ring is enough for it, and builds everywhere.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 
 # The Star Citizen SDK, under the Star Citizen Developer Terms and Licence (LICENSES/).
 # Pin all of them to the tag of the game release the players run.

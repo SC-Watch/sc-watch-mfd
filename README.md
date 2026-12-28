@@ -16,7 +16,7 @@ Industries or Cloud Imperium Games.**
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Seven pages, picked by the soft keys along the top, keys **1**–**7**, or the **<** and **>** keys
+- Eight pages, picked by the soft keys along the top, keys **1**–**8**, or the **<** and **>** keys
   along the foot (or the arrow keys):
 
   | Key | Page | Shows | Buttons |
@@ -26,6 +26,7 @@ Industries or Cloud Imperium Games.**
   | PLT | On foot | Your body with its injuries, the gear you carry, health, heart rate, oxygen, body temperature, hydration, nutrition, the air around you, zone, crime stat, balance, tracked contract: see [the on-foot page](#the-on-foot-page) | On foot, and the emote wheel |
   | MINING | Mining | What a rock is from its scan number and what is in it, whether your laser breaks it and which gadget would help, the ores you are after, your hold and the refinery: see [the mining page](#the-mining-page) | Mining |
   | BLUEPRINTS | Blueprints | Every blueprint, the missions that give it, what it is made of, which you have, and a hunt list that says what to do next: see [the blueprints page](#the-blueprints-page) | |
+  | SHOPS | Shops | Which shops sell an item and for how much, from the [Universal Item Finder](https://finder.cstone.space) of Cornerstone: see [the shops page](#the-shops-page) | |
   | SYS | System | Two tabs. STATUS: game state, shard, connection, and on KDE Plasma [a switch that keeps the game in focus](#keep-the-game-in-focus-kde-plasma). PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
   | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
 
@@ -225,7 +226,13 @@ real rocks: if it is wrong for yours, please say so in
 
 - **ALL BLUEPRINTS**: 1,698 of them, by kind or by name. Each shows the missions that give it, for whom
   and where, with how many others the same mission can give; the materials it takes with the scan number
-  of each ore; how long crafting takes; and what better ore does for it.
+  of each ore; how long crafting takes; and what better ore does for it. SHOPS on a blueprint shows
+  [who sells the finished thing](#the-shops-page).
+- **SHIP PARTS** has a second row of keys, as those come in grades: the type (shield, cooler, power
+  plant, quantum drive, radar), the grades you want (A to D, as many as you like), the size, and the
+  order: best grade first, by size, or by name. The grade is beside each name, and the class (military,
+  stealth and so on) under it. The parts of the largest ships are of no grade: the game calls them
+  bespoke, or says nothing.
 - **HUNT IT** puts one on **MY HUNT**, which says what to do next in amber: run the mission, get the
   materials, craft it. All it needs is added up beside it, and its ores go to the targets on MINING. Touch
   a material to type how much you have.
@@ -236,14 +243,33 @@ real rocks: if it is wrong for yours, please say so in
 This was built from other tools' descriptions of the log, and not tried on a log of the live game
 yet. The SYS page's GAME LOG line says how many blueprints it has found.
 
+## The shops page
+
+SHOPS tells you where to buy something. The shops and prices are not the MFD's own: they come from the
+**[Universal Item Finder](https://finder.cstone.space) of Cornerstone** (cstone), a site by and for
+players. If you like the page, thank them, and see their site for what else it has.
+
+- **Type a part of the name** and touch the right item in the list beside the letters. It is cstone's own
+  list, so what you touch is the exact item, not one with a similar name. Signs and capitals don't matter,
+  and a slip in the letters often doesn't. What no shop sells is in **grey**.
+- **The shops** come by star system, in each by name, with the place, the base price in aUEC and the
+  month someone last saw it there. A price from long ago may be another by now. The cheapest are in green.
+  With shops in several systems, a key for each shows only those.
+- **BLUEPRINT** leads to the item's blueprint, if it has one.
+- The page needs the internet. Without it, what you looked up in the last days is still there.
+
+The MFD keeps its asking down: the list once a day at the most, and only while you are on this page; one
+page of the site for each item you touch, kept for a day; and after a problem it waits for you to touch
+TRY AGAIN, or an hour. See [how it uses your data](#how-it-uses-your-data).
+
 ### Where the game data comes from
 
 The tables of rocks, lasers, gadgets, blueprints and missions are in `game-data.json`, next to the
 program. They are made with [`scripts/game-data.py`](scripts/game-data.py) from
 [StarCitizenWiki/scunpacked-data](https://github.com/StarCitizenWiki/scunpacked-data), data that
 players extract from the game's files, version 5.0.0 (build 13486822). The game changes them with its
-releases, so after a patch some are out of date until the MFD has new ones. The two pages say so when
-the file is missing; everything else works without it.
+releases, so after a patch some are out of date until the MFD has new ones. MINING and BLUEPRINTS say so
+when the file is missing; everything else works without it. The shops and prices on SHOPS aren't in it.
 
 ## The CFG page
 
@@ -274,7 +300,7 @@ shows while there is no link.
   and the game keeps the keyboard. Your other rules stay as they are.
 - **Off**, it takes the rule out again. Do that before you delete the MFD, or delete the rule in
   System Settings > Window Management > Window Rules.
-- While it is on, the MFD's own keys (**1**–**7**, **A** and so on) do nothing, as the game gets them.
+- While it is on, the MFD's own keys (**1**–**8**, **A** and so on) do nothing, as the game gets them.
   The passphrase box still takes your typing.
 - Use Plasma's **Wayland** session. In an X11 session, or with the MFD made to run through X11, a tap
   reaches the game as a mouse click whenever the game holds the mouse, and no window rule changes that.
@@ -289,7 +315,7 @@ desktops or Windows yet: click the game after you tap the MFD.
   either; it has no macros, timers or saved set-ups, and it never sends a key press or a mouse
   click.
 - It shows only what the game's telemetry gives, your gear, injuries and blueprints from its log, and
-  what you type: no radar contacts, other players or targets, and it can't see your cargo or a rock's
+  what you type, and what cstone knows of shops: no radar contacts, other players or targets, and it can't see your cargo or a rock's
   mass. The mining and salvage buttons have no state for that reason.
 - It does not run on its own: Star Citizen must be running on the same computer with telemetry
   turned on.
@@ -297,8 +323,14 @@ desktops or Windows yet: click the game after you tap the MFD.
 ## How it uses your data
 
 - It reads frames from the game on your own computer, and sends the game the actions you
-  press. It makes no other connections: no updates, analytics or crash reports. When you press
-  KEEP THE GAME IN FOCUS, it also asks KDE, on your computer, to read its window rules again.
+  press. When you press KEEP THE GAME IN FOCUS, it also asks KDE, on your computer, to read its window
+  rules again.
+- It goes on the internet for one thing: **the SHOPS page asks finder.cstone.space**, while you use it, for
+  the list of items (once a day at the most) and for the page of an item you touch. That site sees what any
+  site you open sees, such as your internet address, with the MFD's name and version, and which item it
+  was. It isn't told what you type, and nothing about you, your game or your ship is sent. If you never
+  open the page, the MFD makes no connection to the internet at all. There are no updates, analytics or
+  crash reports.
 - It reads one value from your game profile, the telemetry passphrase, from
   `<game folder>\<channel>\USER\Client\<n>\Profiles\default\attributes.xml`. It looks for that
   folder where you say (`--game`) and in the usual install places.
@@ -311,16 +343,19 @@ desktops or Windows yet: click the game after you tap the MFD.
   `~/.local/share/sc-watch-mfd` (Windows: `%APPDATA%\sc-watch-mfd`): your lasers, targets, hold,
   refinery jobs and hunts, the names of the blueprints you have, and which logs it has read. Delete it to
   start afresh.
+- What cstone said is kept beside it in `shops-list.json` (the items) and `shops.json` (the last 40 items
+  you looked at, with their shops, and the last 8 names), so that it isn't asked again the same day.
+  Delete them whenever you like.
 - With AUTO-READ, it reads the scan number from `sc-watch/scan.json`, a small file that SC Mining
   Overlay or SC Watch writes in your session's own folder (`$XDG_RUNTIME_DIR`; Windows: the temporary
   folder). It doesn't look at the screen itself.
 - For [ship models](#ship-shapes) of yours, it looks at the names of the files in its own folder and in
   `sc-watch-mfd/ships`, or in the folder you gave, and in the folders in them. It reads the model of
   the ship you are in. It never changes or sends any.
-- Apart from those, its own `game-data.json` and KDE's window rules (below) it reads no other files, and it never opens or
-  looks at the game's running program.
+- Apart from those, its own `game-data.json` and KDE's window rules (below) it reads no other files, and it
+  never opens or looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
-- Apart from `player.json` it writes only two things, when you ask for them: the action list with
+- Apart from `player.json` and those two it writes only two things, when you ask for them: the action list with
   `--list-actions`, and one rule in KDE's window rules with KEEP THE GAME IN FOCUS. On KDE it also
   reads those rules, to show whether the switch is on. The PERFORMANCE tab's graphs hold the last two minutes of figures in
   memory only; they are gone when the MFD closes.
@@ -371,8 +406,8 @@ sc-watch-mfd [options]
                          PLT page and the blueprints you have come from.
   --ship-models <folder> Your own 3D models of ships (.glb files) for the SHIP page, instead of
                          the MFD's own shapes. The MFD comes with none.
-  --page <name>          Stay on one page: ship, nav, plt, mining, blueprints, sys, cfg, or
-                         perf for the second tab of sys.
+  --page <name>          Stay on one page: ship, nav, plt, mining, blueprints, shops,
+                         sys, cfg, or perf for the second tab of sys.
   --list-actions         Save the list of actions the game lets apps trigger, then quit.
   --out <file>           Where --list-actions saves it (Markdown, or CSV for a .csv name).
 ```
@@ -380,7 +415,8 @@ sc-watch-mfd [options]
 `--demo` needs no game: it runs CIG's mock telemetry server inside the program with a three-minute
 flight (take-off, a fight, a quantum jump, landing) so you can try the display. The ships, places
 and contract in it are made up, and so are the injuries and who carries what: the demo never reads
-your log or your saved list, and saves nothing.
+your log or your saved list, asks cstone nothing (the shops and prices are invented too), and saves
+nothing.
 
 ## List the game's actions
 

@@ -220,8 +220,14 @@ pub struct Mission {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Blueprint {
     pub name: String,
+    /// The game's own id of the thing it makes.
+    pub id: String,
     pub kind: String,
     pub size: Option<u32>,
+    /// For a part of a ship: `A` to `D`, or `BESPOKE`.
+    pub grade: Option<String>,
+    /// For a part of a ship: `MILITARY`, `STEALTH` and so on.
+    pub class: Option<String>,
     pub seconds: u32,
     pub needs: Vec<Need>,
     /// Everyone has it from the start.
@@ -232,12 +238,29 @@ pub struct Blueprint {
 }
 
 impl Blueprint {
-    /// `MINING LASER · S1`.
+    /// `MINING LASER · S1`, `SHIELD · S1 · STEALTH`.
     pub fn what(&self) -> String {
-        match self.size {
-            Some(size) => format!("{} · S{size}", self.kind),
-            None => self.kind.clone(),
+        match self.build() {
+            build if build.is_empty() => self.kind.clone(),
+            build => format!("{} · {build}", self.kind),
         }
+    }
+
+    /// `A` to `D`, for a part of a ship that has one of them.
+    pub fn grade(&self) -> Option<char> {
+        let mut letters = self.grade.as_deref()?.chars();
+        letters.next().filter(|_| letters.next().is_none())
+    }
+
+    /// What there is to tell those of its kind apart: `S1 · STEALTH`.
+    pub fn build(&self) -> String {
+        let size = self.size.map(|s| format!("S{s}"));
+        let bespoke = self.grade.clone().filter(|_| self.grade().is_none());
+        let words: Vec<_> = [size, bespoke, self.class.clone()]
+            .into_iter()
+            .flatten()
+            .collect();
+        words.join(" · ")
     }
 
     /// Its name without what its kind already says.
@@ -543,8 +566,11 @@ fn blueprint(value: &Value) -> Option<Blueprint> {
     let index = |v: &Value| whole(v).map(|n| n as usize);
     Some(Blueprint {
         name: text_of(value, "name")?,
+        id: text_of(value, "id")?,
         kind: text_of(value, "kind")?,
         size: value.get("size").and_then(whole),
+        grade: text_of(value, "grade").map(|g| g.to_uppercase()),
+        class: text_of(value, "class").map(|c| c.to_uppercase()),
         seconds: whole(value.get("seconds")?)?,
         needs: list(value, "needs", |n| {
             let amount = match (n.get(2)?.as_f64(), n.get(3)?.as_f64()) {
@@ -674,6 +700,33 @@ pub mod tests {
             assert!(facts.rock_of(ore).is_some(), "{ore}");
         }
         assert_eq!(facts.blueprints.iter().filter(|b| b.start).count(), 8);
+    }
+
+    #[test]
+    fn parts_of_a_ship_have_a_grade_and_a_class() {
+        let facts = facts();
+        let parts = ["POWER PLANT", "COOLER", "SHIELD", "RADAR", "QUANTUM DRIVE"];
+        let is_part = |b: &&Blueprint| parts.contains(&b.kind.as_str());
+        let (graded, others): (Vec<_>, Vec<_>) = facts.blueprints.iter().partition(is_part);
+        assert!(others.iter().all(|b| b.grade.is_none() && b.class.is_none()));
+        for blueprint in &graded {
+            assert!(blueprint.size.is_some(), "{}", blueprint.name);
+            match blueprint.grade() {
+                Some(grade) => assert!(('A'..='D').contains(&grade) && blueprint.class.is_some()),
+                // The parts of the largest ships.
+                None => assert_eq!(blueprint.size, Some(4), "{}", blueprint.name),
+            }
+        }
+        let built = |name| facts.blueprint(name).expect("known").build();
+        assert_eq!(built("Mirage"), "S1 · STEALTH");
+        assert_eq!(built("Algid"), "S4 · BESPOKE · INDUSTRIAL");
+        assert_eq!(built("Deterrent"), "S4");
+        // Each makes a thing of its own.
+        let mut ids: Vec<_> = facts.blueprints.iter().map(|b| b.id.as_str()).collect();
+        assert!(ids.iter().all(|id| id.len() == 36));
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), facts.blueprints.len());
     }
 
     #[test]
