@@ -24,6 +24,7 @@ mod figure;
 mod focus;
 mod foot;
 mod gamelog;
+mod gear;
 mod hangar;
 mod holo;
 mod hulls;

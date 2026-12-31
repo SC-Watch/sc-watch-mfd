@@ -19,7 +19,7 @@ use sc_telemetry_proto::v1::{
 
 use crate::cstone::Get;
 use crate::gamelog::{Body, Part, Status};
-use crate::scan::Reader;
+use crate::scan::{Reader, Says};
 use crate::stash::{Job, Stash};
 
 /// Frames a second, as the game sends by default.
@@ -265,8 +265,11 @@ fn actor(t: f64, seated: bool, opens_stream: bool) -> ActorFrame {
 }
 
 /// What a program that reads the scan number would say in the demo.
-pub fn reader() -> Reader {
-    Reader::Reads(3170, "SC Mining Overlay".to_owned())
+pub fn says() -> Says {
+    Says {
+        reader: Reader::Reads(3170, "SC Mining Overlay".to_owned()),
+        ..Says::default()
+    }
 }
 
 /// A player's list for the demo, which keeps and changes no real one. `now` is in Unix

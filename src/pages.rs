@@ -151,6 +151,9 @@ fn system(ui: &mut Ui, frame: &TelemetryStreamResponse, link: &[(&'static str, S
                 .filter(|m| !m.is_empty())
                 .unwrap_or("—"),
         );
+        let seat = frame.actor.as_ref().and_then(|a| a.state.as_ref());
+        let seat = seat.map(|s| s.seat_name.trim()).filter(|s| !s.is_empty());
+        kv(&mut c[0], "SEAT", seat.unwrap_or("—"));
         let shard = debug.and_then(|d| d.shard_name.as_deref().or(d.shard_id.as_deref()));
         kv(&mut c[0], "SHARD", shard.unwrap_or("—"));
         section(&mut c[1], "LINK");

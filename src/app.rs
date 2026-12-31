@@ -33,7 +33,7 @@ use crate::pages::{self, Page, View};
 use crate::received::Watcher;
 use crate::report::{self, Report, Seen};
 use crate::scale::Scale;
-use crate::scan::{Hud, Scan};
+use crate::scan::Scan;
 use crate::shops::{self, Shops};
 use crate::stash::{self, Stash};
 use crate::theme::{
@@ -510,16 +510,16 @@ impl App {
         };
         if self.page == Page::Mining {
             let now = unix_ms();
-            let (reader, hud) = match self.link.source {
-                Some(Source::Demo) => (&demo::reader(), &Hud::Unread),
+            let says = match self.link.source {
+                Some(Source::Demo) => &demo::says(),
                 _ => self.scan.look(now),
             };
-            self.mining.hear(reader, facts, &self.stash);
-            self.mining.see(hud, facts, &self.stash);
+            self.mining.hear(&says.reader, facts, &self.stash);
+            self.mining.see(&says.hud, facts, &self.stash);
             let view = mining::View {
                 frame,
                 facts,
-                reader,
+                reader: &says.reader,
                 now,
             };
             self.mining.page(ui, &view, &mut self.stash);
@@ -743,10 +743,14 @@ impl eframe::App for App {
             self.cockpit.follow(frame);
             let situation = self.watch.follow(frame, Instant::now(), touching);
             if let Ok(facts) = &self.facts {
-                self.mining.board(frame, facts, &mut self.stash);
+                let now = unix_ms();
+                self.mining.board(frame, facts, &mut self.stash, now);
                 let demo = matches!(self.link.source, Some(Source::Demo));
                 let mines = !demo && self.stash.auto_read() && self.mining.aboard(facts);
-                self.scan.ask(mines, unix_ms());
+                self.scan.ask(mines, now);
+                if mines && let Some(gear) = &self.scan.look(now).gear {
+                    self.mining.fit(gear, facts, &mut self.stash);
+                }
             }
             // AUTO never picks SHOPS, so there it was just pressed.
             if self.auto && (self.page == Page::Shops || !self.typing()) {

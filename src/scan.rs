@@ -1,5 +1,5 @@
 //! What SC Mining Overlay or SC Watch reads off the game's screen: the scan number, and what the
-//! mining HUD says of the rock. Whichever runs writes it to a small file in the player's folder
+//! mining HUD says of the rock and of the laser. Whichever runs writes it to a small file in the player's folder
 //! for such things, and this reads it from there: no network, and nothing of the screen itself.
 //!
 //! The rock costs them some work, so they only read it while they are asked to: with a second small
@@ -66,6 +66,33 @@ impl Hud {
     }
 }
 
+/// What the mining HUD says is fitted, as it was read: a letter may be wrong.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Gear {
+    /// Empty where the HUD names none, as at the pilot's seat of a MOLE.
+    pub laser: String,
+    pub modules: Vec<Part>,
+    /// When the HUD said so, in Unix milliseconds. The player may sit somewhere else since.
+    pub at: i64,
+}
+
+/// A module, and what the HUD says it changes, in percent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Part {
+    pub name: String,
+    pub power: Option<f64>,
+    /// The width of the window for the charge.
+    pub window: Option<f64>,
+}
+
+/// All of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Says {
+    pub reader: Reader,
+    pub hud: Hud,
+    pub gear: Option<Gear>,
+}
+
 const FORMAT: u64 = 1;
 /// The programs write at least every five seconds. One that is this late has stopped.
 const LATE_MS: u64 = 12_000;
@@ -74,6 +101,8 @@ const LOOK_EVERY: Duration = Duration::from_millis(250);
 const ASK_EVERY: Duration = Duration::from_secs(4);
 /// Far more than such a file has.
 const MOST_BYTES: u64 = 4096;
+/// No laser has more modules.
+const MOST_MODULES: usize = 3;
 
 /// `scan.json`, where the programs that read the number leave it. It is gone after a restart.
 fn usual_file() -> Option<PathBuf> {
@@ -89,8 +118,7 @@ fn usual_file() -> Option<PathBuf> {
 pub struct Scan {
     file: Option<PathBuf>,
     looked: Option<Instant>,
-    is: Reader,
-    hud: Hud,
+    says: Says,
     /// When it last asked, while it does.
     asked: Option<Instant>,
 }
@@ -107,16 +135,16 @@ impl Scan {
     }
 
     /// Looks at the file, at most four times a second. `now` is in Unix milliseconds.
-    pub fn look(&mut self, now: i64) -> (&Reader, &Hud) {
+    pub fn look(&mut self, now: i64) -> &Says {
         if self.looked.is_none_or(|at| at.elapsed() >= LOOK_EVERY) {
             self.looked = Some(Instant::now());
-            (self.is, self.hud) = self
+            self.says = self
                 .file
                 .as_deref()
                 .and_then(|f| read(f, now))
                 .unwrap_or_default();
         }
-        (&self.is, &self.hud)
+        &self.says
     }
 
     /// Asks for the rock, or no longer. Called at every frame. `now` is in Unix milliseconds.
@@ -158,7 +186,7 @@ fn write_ask(file: &Path, now: i64) -> std::io::Result<()> {
     std::fs::rename(new, file)
 }
 
-fn read(file: &Path, now: i64) -> Option<(Reader, Hud)> {
+fn read(file: &Path, now: i64) -> Option<Says> {
     // Nothing else belongs here, so anything large is not read.
     if std::fs::metadata(file).ok()?.len() > MOST_BYTES {
         return None;
@@ -166,7 +194,7 @@ fn read(file: &Path, now: i64) -> Option<(Reader, Hud)> {
     parse(&std::fs::read_to_string(file).ok()?, now)
 }
 
-fn parse(text: &str, now: i64) -> Option<(Reader, Hud)> {
+fn parse(text: &str, now: i64) -> Option<Says> {
     let value: Value = serde_json::from_str(text).ok()?;
     if value.get("format")?.as_u64()? != FORMAT {
         return None;
@@ -185,24 +213,45 @@ fn parse(text: &str, now: i64) -> Option<(Reader, Hud)> {
         None => Hud::Unread,
         Some(rock) => measured(rock).map_or(Hud::Empty, Hud::Shows),
     };
-    Some((reader, hud))
+    let gear = value.get("gear").and_then(fitted);
+    Some(Says { reader, hud, gear })
+}
+
+/// A word off the screen, cut to a length that a name has.
+fn word(value: &Value, key: &str) -> String {
+    let text = value.get(key).and_then(Value::as_str).unwrap_or_default();
+    text.chars().filter(|c| !c.is_control()).take(30).collect()
+}
+
+fn fitted(gear: &Value) -> Option<Gear> {
+    gear.get("laser")?.as_str()?;
+    let part = |m: &Value| {
+        let number = |key: &str| m.get(key).and_then(Value::as_f64);
+        Part {
+            name: word(m, "name"),
+            power: number("power"),
+            window: number("window"),
+        }
+    };
+    let modules = gear.get("modules")?.as_array()?;
+    Some(Gear {
+        laser: word(gear, "laser"),
+        modules: modules.iter().take(MOST_MODULES).map(part).collect(),
+        at: gear.get("at")?.as_i64()?,
+    })
 }
 
 /// The rock, if its numbers can be true.
 fn measured(rock: &Value) -> Option<Measured> {
     let number = |key: &str| rock.get(key).and_then(Value::as_f64);
-    let word = |key: &str| {
-        let text = rock.get(key).and_then(Value::as_str).unwrap_or_default();
-        text.chars().filter(|c| !c.is_control()).take(30).collect()
-    };
     Some(Measured {
-        name: word("name"),
+        name: word(rock, "name"),
         mass: number("mass").filter(|m| (0.0..1e7).contains(m))?,
         resistance: number("resistance").filter(|r| (0.0..=100.0).contains(r))?,
         resistance_change: number("resistance_change"),
         instability: number("instability").filter(|i| (0.0..1e7).contains(i)),
         instability_change: number("instability_change"),
-        verdict: word("verdict"),
+        verdict: word(rock, "verdict"),
     })
 }
 
@@ -221,7 +270,7 @@ mod tests {
             )
         };
         let name = || "SC Mining Overlay".to_owned();
-        let parse = |text: &str, now| parse(text, now).map(|(reader, _)| reader);
+        let parse = |text: &str, now| parse(text, now).map(|says| says.reader);
         assert_eq!(parse(&file("3170", 100), NOW), Some(Reader::Reads(3170, name())));
         assert_eq!(parse(&file("null", 100), NOW), Some(Reader::Looking(name())));
         assert_eq!(parse(&file("3170", 60_000), NOW), None, "it has stopped");
@@ -241,7 +290,7 @@ mod tests {
     fn the_rock_comes_with_it_when_it_is_read() {
         let hud = |rock: &str| {
             let text = format!("{{\"format\":1,\"program\":\"x\",\"signal\":null,\"at\":{NOW}{rock}}}");
-            parse(&text, NOW).map(|(_, hud)| hud)
+            parse(&text, NOW).map(|says| says.hud)
         };
         assert_eq!(hud(""), Some(Hud::Unread), "an older program");
         assert_eq!(hud(",\"rock\":null"), Some(Hud::Empty));
@@ -265,6 +314,38 @@ mod tests {
             ",\"rock\":7".to_owned(),
         ] {
             assert_eq!(hud(&bad), Some(Hud::Empty), "{bad}");
+        }
+    }
+
+    #[test]
+    fn what_is_fitted_comes_with_it_too() {
+        let gear = |gear: &str| {
+            let text = format!(
+                "{{\"format\":1,\"program\":\"x\",\"signal\":null,\"at\":{NOW},\"rock\":null{gear}}}"
+            );
+            parse(&text, NOW).expect("a file").gear
+        };
+        assert_eq!(gear(""), None);
+        let helix = ",\"gear\":{\"laser\":\"HELIX II\",\"modules\":[{\"name\":\"FOCUS III\",\
+                     \"power\":-5,\"window\":null}],\"at\":7}";
+        let is = Gear {
+            laser: "HELIX II".to_owned(),
+            modules: vec![Part {
+                name: "FOCUS III".to_owned(),
+                power: Some(-5.0),
+                window: None,
+            }],
+            at: 7,
+        };
+        assert_eq!(gear(helix), Some(is));
+        let none = ",\"gear\":{\"laser\":\"\",\"modules\":[],\"at\":7}";
+        assert_eq!(gear(none).map(|g| g.laser), Some(String::new()));
+        for bad in [
+            helix.replace("\"at\":7", "\"at\":null"),
+            helix.replace("\"HELIX II\"", "2"),
+            ",\"gear\":null".to_owned(),
+        ] {
+            assert_eq!(gear(&bad), None, "{bad}");
         }
     }
 
@@ -306,14 +387,14 @@ mod tests {
         let dir = tempfile::tempdir().expect("a folder");
         let file = dir.path().join("scan.json");
         let mut scan = Scan::at(Some(file.clone()));
-        assert_eq!(scan.look(NOW).0, &Reader::Missing);
+        assert_eq!(scan.look(NOW).reader, Reader::Missing);
         let text = format!("{{\"format\":1,\"program\":\"SC Watch\",\"signal\":4240,\"at\":{NOW}}}");
         std::fs::write(&file, text).expect("written");
-        assert_eq!(scan.look(NOW).0, &Reader::Missing, "it looked a moment ago");
+        assert_eq!(scan.look(NOW).reader, Reader::Missing, "it looked a moment ago");
         scan.looked = None;
-        assert_eq!(scan.look(NOW).0.number(), Some(4240));
+        assert_eq!(scan.look(NOW).reader.number(), Some(4240));
         std::fs::write(&file, " ".repeat(5000)).expect("written");
         scan.looked = None;
-        assert_eq!(scan.look(NOW).0, &Reader::Missing);
+        assert_eq!(scan.look(NOW).reader, Reader::Missing);
     }
 }

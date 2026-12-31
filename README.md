@@ -221,10 +221,18 @@ from the ATLS GEO to the MOLE, and for mining by hand.
   show 3,000, and those for a ROC or an ATLS GEO 4,000: there you pick from a list.
 - **Can I break it**: type the mass, resistance and instability the game shows for the rock, or leave
   that to **AUTO-READ** too: SC Mining Overlay 0.4.0 or later reads them off the mining HUD's RESULTS
-  panel while the MFD runs and you sit in a mining ship (so far tried with the Golem's). The page
-  says how much of your laser it takes, what each gadget would change, and what else would do it: a
-  module on a key, more heads on a MOLE, or a second ship. Set your laser and modules once under
-  CHANGE, for each vehicle; the page picks the vehicle you sit in.
+  panel while the MFD runs and you sit in a mining ship (so far tried with the HUDs of the Golem and
+  the MOLE). The page says how much of your laser it takes, what each gadget would change, and what
+  else would do it: a module on a key, more heads on a MOLE, or a second ship.
+- **What you mine with** is under CHANGE, for each vehicle; the page picks the vehicle you sit in.
+  **AUTO** takes the laser and modules that your mining HUD names, once you look at a rock, and shows
+  them in green. Where the HUD has named none, what you set there counts. **MANUAL** takes only what
+  you set, whatever the HUD says, and keeps it: touching AUTO and MANUAL loses neither. If you touch
+  another laser or module than the one that was read, it goes to MANUAL by itself.
+- **On a MOLE** each turret's laser is read while you sit in that turret, and stays until another is
+  read. At the pilot's seat the HUD names no laser. Which turret you are in, the page takes from the
+  name the game gives your seat (SYS shows it as SEAT); a name without left or right counts as the
+  front one. MANNED and EMPTY say who fires: the page can't see that.
 - **What I am after**: your target ores with the numbers to look for, for one rock and for groups. The
   ores for the blueprints you hunt are there by themselves until you have enough.
 - **Hold and refinery**: the page can't see them, so you fill them in: ADD TO HOLD on a rock, then send
@@ -242,7 +250,8 @@ charge doesn't move at all, however long you hold the laser on it, and the page 
 you can take instead. Where players' calculators differ on how a gadget and a laser add up, it shows the
 worse answer. So far it is checked on a few real rocks only: if it is wrong for yours, please say so in
 [Issues](https://github.com/SC-Watch/sc-watch-mfd/issues) with the numbers. When the game itself calls
-a rock IMPOSSIBLE, the page says so even where the sum finds enough power.
+a rock IMPOSSIBLE, the page says so even where the sum finds enough power. In a MOLE's turret the game
+means that turret's laser, so when it takes two, both can be right.
 
 **Within your laser's range the game's numbers have the laser in them.** The mining HUD then shows a
 change beside the resistance and the instability (+24%) and has it in the number after it already. What
@@ -379,7 +388,7 @@ desktops or Windows yet: click the game after you tap the MFD.
 - What cstone said is kept beside it in `shops-list.json` (the items) and `shops.json` (the last 40 items
   you looked at, with their shops, and the last 8 names), so that it isn't asked again the same day.
   Delete them whenever you like.
-- With AUTO-READ, it reads the scan number from `sc-watch/scan.json`, a small file that SC Mining
+- With AUTO-READ, it reads the scan number, the rock and your laser from `sc-watch/scan.json`, a small file that SC Mining
   Overlay or SC Watch writes in your session's own folder (`$XDG_RUNTIME_DIR`; Windows: the temporary
   folder). It doesn't look at the screen itself. While you sit in a mining ship it writes `ask.json`
   beside it every few seconds, which holds its name and the time and asks for the rock's numbers too;

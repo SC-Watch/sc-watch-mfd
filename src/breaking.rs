@@ -322,6 +322,25 @@ mod tests {
     }
 
     #[test]
+    fn a_rock_the_game_calls_impossible_for_one_turret_takes_two() {
+        let facts = facts();
+        let helix = head("Helix II", &["Rieger-C3", "Rieger-C3", "Focus III"]);
+        let one = Fitted::of(&facts, &helix).expect("known");
+        // As a MOLE's HUD showed it: 67 % at the pilot's seat, 47 % (-29 %) in the turret.
+        let lasers = [one.clone(), one];
+        let own = own(47.0, -29.0, &lasers, |e| e.resistance).round();
+        assert!((own - 67.0).abs() < 1e-9, "{own}");
+        let rock = Deposit {
+            mass: 27_024.0,
+            resistance: own,
+            per_kg: PER_KG,
+        };
+        let alone = takes(rock, &lasers[..1], None, false).expect("a sum");
+        assert_eq!((alone.percent(), alone.verdict()), (140, Verdict::No));
+        assert_eq!(fewest(rock, &lasers, None), Some(vec![0, 1]));
+    }
+
+    #[test]
     fn a_small_rock_is_too_weak_for_a_strong_laser() {
         let facts = facts();
         let helix = [Fitted::of(&facts, &head("Helix I", &[])).expect("known")];
