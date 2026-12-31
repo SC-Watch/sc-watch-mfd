@@ -8,9 +8,9 @@
 use eframe::egui::{Align2, Color32, CornerRadius, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
-use crate::breaking::{self, Deposit, Fitted, Verdict};
+use crate::breaking::{self, Deposit, Fitted, Takes, Verdict};
 use crate::control::ship;
-use crate::facts::{By, Facts, Match, Miner, Rock, scu};
+use crate::facts::{By, Facts, Match, Miner, PER_KG, Rock, scu};
 use crate::panel::{
     AMBER_FILL, Counts, Look, Pad, Sure, Typed, bare, card, cell, columns, key, key_with, page_size, put,
     row_key, rows, star, take,
@@ -108,6 +108,8 @@ pub struct Mining {
     sure: Sure,
     /// The vehicle last seen, so that each is only taken over once.
     class: String,
+    /// The player is on Nyx I, or was when the game last said where they are.
+    on_nyx: bool,
 }
 
 /// The rock without what the laser does to it: the sum on this page adds that by itself.
@@ -149,8 +151,9 @@ impl Mining {
         self.in_turn = false;
     }
 
-    /// Takes over the vehicle the player sits in, if it mines.
+    /// Takes over where the player is, and the vehicle they sit in, if it mines.
     pub fn board(&mut self, frame: &TelemetryStreamResponse, facts: &Facts, stash: &mut Stash) {
+        self.on_nyx = read::on_nyx(frame).unwrap_or(self.on_nyx);
         if let Some(ship) = ship(frame)
             && ship.class_name != self.class
         {
@@ -214,7 +217,7 @@ impl Mining {
 
     /// Shows a scan number. The mass and the rest that were typed for a rock of another kind go.
     fn show(&mut self, number: Option<u32>, facts: &Facts) {
-        let kind = number.and_then(|n| Some(facts.identify(n).first()?.rock));
+        let kind = number.and_then(|n| Some(facts.identify(n, self.on_nyx).first()?.rock));
         if kind.is_some() {
             if self.kind.is_some() && self.kind != kind {
                 (self.mass, self.resistance, self.instability) = (None, None, None);
@@ -359,7 +362,7 @@ impl Mining {
     fn found(&self, facts: &Facts) -> Found {
         if let Some(rock) = self.picked {
             return Found {
-                matches: vec![Match { rock, count: 1 }],
+                matches: vec![self.one(rock, facts)],
                 note: ("FROM THE LIST", CYAN),
             };
         }
@@ -369,7 +372,7 @@ impl Mining {
                 note: ("", DIM),
             };
         };
-        let exact = facts.identify(number);
+        let exact = facts.identify(number, self.on_nyx);
         if !exact.is_empty() {
             return Found {
                 matches: exact,
@@ -377,7 +380,7 @@ impl Mining {
             };
         }
         if let Some((Field::Scan, pad)) = &self.pad {
-            let mut best = facts.beginning(&pad.text);
+            let mut best = facts.beginning(&pad.text, self.on_nyx);
             best.truncate(1);
             return Found {
                 matches: best,
@@ -388,6 +391,30 @@ impl Mining {
             matches: Vec::new(),
             note: ("NO MATCH", AMBER),
         }
+    }
+
+    /// One rock of a kind, as it is where the player is.
+    fn one(&self, rock: usize, facts: &Facts) -> Match {
+        let nyx = self.on_nyx && facts.rocks[rock].nyx.is_some();
+        Match { rock, count: 1, nyx }
+    }
+
+    /// What the rock takes for each kilogram, and whether it is one of Nyx I's.
+    fn per_kg(&self, facts: &Facts, ship: bool) -> (f64, bool) {
+        let number = self.found(facts).matches.first().copied();
+        let named = self.as_read().and_then(|m| facts.rock_called(&m.name));
+        let known = match (named, number) {
+            // The number may still be another rock's.
+            (Some(rock), of) if of.is_none_or(|m| m.rock != rock) => Some(self.one(rock, facts)),
+            (_, of) => of,
+        };
+        let Some(of) = known else {
+            let nyx = self.on_nyx && ship;
+            return (if nyx { facts.nyx_per_kg() } else { PER_KG }, nyx);
+        };
+        let rock = &facts.rocks[of.rock];
+        let nyx = of.nyx || self.on_nyx && rock.nyx.is_some();
+        (rock.kind(nyx).per_kg, nyx)
     }
 
     fn left(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, stash: &mut Stash) {
@@ -405,8 +432,11 @@ impl Mining {
         };
         let mut rest = heading(ui, rect, "CAN I BREAK IT", Some(note));
         let boxes = take(&mut rest, 48.0, 5.0);
+        let miner = stash.miner(facts).cloned();
+        let (per_kg, nyx) = self.per_kg(facts, miner.as_ref().is_none_or(|m| m.size > 0));
+        let mass = if nyx { "MASS · NYX I ROCK" } else { "MASS" };
         let numbers = [
-            ("MASS", self.mass, "kg", Field::Mass),
+            (mass, self.mass, "kg", Field::Mass),
             ("RESISTANCE", self.resistance, "%", Field::Resistance),
             ("INSTABILITY", self.instability, "", Field::Instability),
         ];
@@ -450,14 +480,17 @@ impl Mining {
             }
         }
 
-        let miner = stash.miner(facts).cloned();
         let heads = miner.as_ref().map(|m| stash.heads(m)).unwrap_or_default();
         let manned = heads.iter().enumerate().filter(|(_, h)| !h.out);
         let (seats, lasers): (Vec<usize>, Vec<Fitted<'_>>) = manned
             .filter_map(|(i, h)| Some((i, Fitted::of(facts, h)?)))
             .unzip();
         let rock = self.mass.zip(self.resistance);
-        let rock = rock.map(|(mass, resistance)| Deposit { mass, resistance });
+        let rock = rock.map(|(mass, resistance)| Deposit {
+            mass,
+            resistance,
+            per_kg,
+        });
 
         let tall = (rest.height() - 190.0).clamp(76.0, 96.0);
         let verdict = take(&mut rest, tall, 7.0);
@@ -626,7 +659,7 @@ impl Mining {
         let (advice, tone) = if doubt {
             ("The game calls it IMPOSSIBLE.".to_owned(), AMBER)
         } else {
-            self.advice(facts, rock, is, takes.weak, lasers, seats, gadget.is_some())
+            self.advice(facts, rock, &takes, lasers, seats, gadget.is_some())
         };
         let shaky = self.instability.map(|of| {
             let after = breaking::instability(of, lasers, gadget);
@@ -683,12 +716,12 @@ impl Mining {
         &self,
         facts: &Facts,
         rock: Deposit,
-        is: Verdict,
-        weak: bool,
+        takes: &Takes,
         lasers: &[Fitted<'_>],
         seats: &[usize],
         with_gadget: bool,
     ) -> (String, Color32) {
+        let is = takes.verdict();
         if is != Verdict::Yes {
             if let Some(way) = breaking::way(rock, lasers, facts) {
                 let modules = lasers.iter().flat_map(Fitted::active);
@@ -700,10 +733,16 @@ impl Mining {
                 };
                 return (format!("With {help} you can, at {}%.", way.takes.percent()), ON);
             }
-            let text = "No gadget is enough. It takes a stronger laser, or another miner.";
-            return (text.to_owned(), if is == Verdict::Close { AMBER } else { MUTED });
+            let most = breaking::heaviest(rock, takes);
+            let text = if most >= 1.0 {
+                let most = long(most);
+                format!("No gadget is enough. At this resistance you can take a rock of up to {most} kg.")
+            } else {
+                "No gadget is enough. It takes a stronger laser, or another miner.".to_owned()
+            };
+            return (text, if is == Verdict::Close { AMBER } else { MUTED });
         }
-        if weak {
+        if takes.weak {
             let text = "Your laser's least is more than it takes. Use short bursts.";
             return (text.to_owned(), AMBER);
         }
@@ -755,7 +794,7 @@ impl Mining {
         let rock = &facts.rocks[first.rock];
         let name = take(&mut rest, 80.0, 8.0);
         if rock.by == By::Ship || self.picked.is_some() {
-            self.rock_card(ui, name, rock, first.count, stash);
+            self.rock_card(ui, name, rock, first, stash);
             contents(ui, &mut rest, rock);
             places(ui, rest, rock, &read::text(view.frame, "location_system"));
         } else {
@@ -819,7 +858,7 @@ impl Mining {
         }
     }
 
-    fn rock_card(&mut self, ui: &Ui, rect: Rect, rock: &Rock, count: u32, stash: &mut Stash) {
+    fn rock_card(&mut self, ui: &Ui, rect: Rect, rock: &Rock, of: Match, stash: &mut Stash) {
         let painter = ui.painter_at(rect);
         let colour = tier_colour(rock);
         let fill = if colour == AMBER {
@@ -883,20 +922,23 @@ impl Mining {
         let name = rock.name.to_uppercase();
         let at = pos2(left, rect.center().y + 1.0);
         put(&painter, at, Align2::LEFT_CENTER, &name, sans(25.0), BRIGHT, room);
-        let one = if count == 1 {
+        let one = if of.count == 1 {
             "1 ROCK".to_owned()
         } else {
-            format!("{count} ROCKS")
+            format!("{} ROCKS", of.count)
         };
         let usual = match rock.group {
+            // How many there are together hasn't been counted there.
+            _ if of.nyx => " ON NYX I".to_owned(),
             (_, 1) => String::new(),
             (a, b) if a == b => format!(", USUALLY {a}"),
             (a, b) => format!(", USUALLY {a} TO {b}"),
         };
-        let text = if self.picked.is_some() && !usual.is_empty() {
-            format!("SCAN {}{usual} TOGETHER", thousands(i64::from(rock.signal)))
+        let scan = thousands(i64::from(rock.kind(of.nyx).signal));
+        let text = if self.picked.is_some() && !of.nyx && !usual.is_empty() {
+            format!("SCAN {scan}{usual} TOGETHER")
         } else if self.picked.is_some() {
-            format!("SCAN {}", thousands(i64::from(rock.signal)))
+            format!("SCAN {scan}{usual}")
         } else {
             format!("{one}{usual}")
         };
@@ -946,6 +988,7 @@ impl Mining {
                 let share = rock
                     .places
                     .first()
+                    .filter(|p| p.share > 0.0)
                     .map(|p| format!("UP TO {:.0}% OF THEM", p.share));
                 let word = share.unwrap_or_else(|| "PLACE NOT KNOWN".to_owned());
                 if key(ui, area, m.rock, &rock.name.to_uppercase(), &word, Look::Opens) {
@@ -1010,17 +1053,17 @@ impl Mining {
         let near = near.and_then(|n| view.facts.nearest(n));
         if let Some(near) = near {
             let rock = &view.facts.rocks[near.rock];
-            let number = thousands(i64::from(rock.signal * near.count));
+            let number = view.facts.number(near);
             let body = heading(ui, rest, "NEAREST", None);
             let area = body.with_max_y(body.top() + 46.0);
-            let label = format!("{} {number}", rock.name.to_uppercase());
+            let label = format!("{} {}", rock.name.to_uppercase(), thousands(i64::from(number)));
             let word = if near.count == 1 {
                 "1 ROCK".to_owned()
             } else {
                 format!("{} ROCKS", near.count)
             };
             if key(ui, area, "nearest", &label, &word, Look::Opens) {
-                self.show(Some(rock.signal * near.count), view.facts);
+                self.show(Some(number), view.facts);
             }
         }
     }
@@ -1109,10 +1152,11 @@ impl Mining {
             130.0,
         );
         let now = self.number.filter(|_| self.picked.is_none());
+        let on_nyx = self.on_nyx;
         rows(ui, rest, ("ores", self.all), 33.0, list.len(), |ui, area, i| {
             let row = &list[i];
             let rock = &facts.rocks[row.rock];
-            let is = now.is_some_and(|n| facts.identify(n).iter().any(|m| m.rock == row.rock));
+            let is = now.is_some_and(|n| facts.identify(n, on_nyx).iter().any(|m| m.rock == row.rock));
             let fill = is
                 .then_some(AMBER_FILL)
                 .or((self.picked == Some(row.rock)).then_some(STRIP));
@@ -1164,7 +1208,7 @@ impl Mining {
                 counts.extend((rock.group.0..=rock.group.1).take(3));
             }
             for (x, count) in counts.into_iter().enumerate() {
-                let number = rock.signal * count;
+                let number = rock.kind(on_nyx).signal * count;
                 #[allow(clippy::cast_precision_loss)]
                 let at = pos2(numbers + wide * (x as f32 + 1.0), y);
                 let colour = if now == Some(number) { AMBER } else { BRIGHT };
@@ -1952,10 +1996,12 @@ fn contents(ui: &mut Ui, rest: &mut Rect, rock: &Rock) {
 fn places(ui: &mut Ui, rect: Rect, rock: &Rock, system: &str) {
     let mut all: Vec<_> = rock.places.iter().collect();
     all.sort_by_key(|p| !p.system.eq_ignore_ascii_case(system));
-    let same = all
+    // How many of them there are on Nyx I isn't known.
+    let counted: Vec<_> = all.iter().filter(|p| p.share > 0.0).collect();
+    let same = counted
         .first()
-        .is_some_and(|f| all.iter().all(|p| (p.share - f.share).abs() < 0.05));
-    let note = match all.first() {
+        .is_some_and(|f| counted.iter().all(|p| (p.share - f.share).abs() < 0.05));
+    let note = match counted.first() {
         None => "NOT IN THE DATA".to_owned(),
         Some(f) if same => format!("{}% OF THE ROCKS AT EACH", f.share),
         Some(_) => "AND HOW MANY OF THE ROCKS THERE".to_owned(),
@@ -1965,7 +2011,9 @@ fn places(ui: &mut Ui, rect: Rect, rock: &Rock, system: &str) {
     let (height, gap) = (22.0, 5.0);
     let mut at = body.min;
     for (i, place) in all.iter().enumerate() {
-        let text = if same {
+        let text = if let Some(there) = rock.nyx.filter(|_| place.share <= 0.0) {
+            format!("{}: SCAN {}", place.title(), thousands(i64::from(there.signal)))
+        } else if same {
             place.title()
         } else {
             format!("{} {:.0}%", place.title(), place.share)
@@ -2064,10 +2112,13 @@ mod tests {
             }
             let (mut mining, mut stash) = page(Sheet::Rock);
             for rock in 0..facts.rocks.len() {
-                mining.picked = Some(rock);
-                draw(&screen, &mut mining, &mut stash, &facts, None);
-                mining.show(Some(facts.rocks[rock].signal * 3), &facts);
-                draw(&screen, &mut mining, &mut stash, &facts, None);
+                for on_nyx in [true, false] {
+                    mining.on_nyx = on_nyx;
+                    mining.picked = Some(rock);
+                    draw(&screen, &mut mining, &mut stash, &facts, None);
+                    mining.show(Some(facts.rocks[rock].kind(on_nyx).signal * 3), &facts);
+                    draw(&screen, &mut mining, &mut stash, &facts, None);
+                }
             }
             for number in [None, Some(1), Some(2000), Some(10_000), Some(59_000)] {
                 mining.show(number, &facts);
@@ -2171,6 +2222,90 @@ mod tests {
         stash.set_auto_read(false);
         mining.see(&gold(42.0, (None, None), 121.57), &facts, &stash);
         assert_eq!(mining.mass, Some(900.0));
+    }
+
+    #[test]
+    fn a_rock_of_nyx_is_told_by_its_number_or_by_the_place() {
+        use sc_telemetry_proto::v1::{ActorFrame, ActorLocation, ActorState, LocationName};
+        let at = |names: &[&str]| {
+            let hierarchy = names.iter().map(|n| LocationName {
+                id: String::new(),
+                display_name: (*n).to_owned(),
+            });
+            TelemetryStreamResponse {
+                actor: Some(ActorFrame {
+                    state: Some(ActorState {
+                        location: Some(ActorLocation {
+                            hierarchy: hierarchy.collect(),
+                            ..ActorLocation::default()
+                        }),
+                        ..ActorState::default()
+                    }),
+                    ..ActorFrame::default()
+                }),
+                ..TelemetryStreamResponse::default()
+            }
+        };
+        let facts = facts();
+        let mut stash = Stash::default();
+        let mut mining = Mining::default();
+        let is = |m: &Mining, ship| {
+            let (per_kg, nyx) = m.per_kg(&facts, ship);
+            assert!((per_kg - if nyx { 1.45 } else { 0.2 }).abs() < 1e-9);
+            nyx
+        };
+        let shown = |m: &Mining| {
+            let first = m.found(&facts).matches[0];
+            (facts.rocks[first.rock].name.clone(), first.count)
+        };
+        // The number alone says it.
+        assert!(!is(&mining, true));
+        mining.show(Some(1782), &facts);
+        assert_eq!(shown(&mining), ("Gold".to_owned(), 1));
+        assert!(is(&mining, true));
+        mining.show(Some(3585), &facts);
+        assert!(!is(&mining, true));
+        // One of them elsewhere, or two on Nyx I.
+        mining.show(Some(3540), &facts);
+        assert_eq!(
+            (shown(&mining), is(&mining, true)),
+            (("Beryl".to_owned(), 1), false)
+        );
+        mining.board(&at(&["Nyx", "Nyx I"]), &facts, &mut stash);
+        assert_eq!(
+            (shown(&mining), is(&mining, true)),
+            (("Beryl".to_owned(), 2), true)
+        );
+        mining.show(Some(10_710), &facts);
+        assert_eq!(shown(&mining), ("Aluminum".to_owned(), 5));
+        // Without a number, what a ship can break there, but nothing for a ROC.
+        mining.show(None, &facts);
+        assert!(is(&mining, true) && !is(&mining, false));
+        // The HUD's name counts for more than a number that may be another rock's.
+        let read = |name: &str| {
+            Hud::Shows(Measured {
+                name: name.to_owned(),
+                mass: 3122.0,
+                resistance: 42.0,
+                resistance_change: None,
+                instability: None,
+                instability_change: None,
+                verdict: String::new(),
+            })
+        };
+        mining.see(&read("GOLD (ORE)"), &facts, &stash);
+        mining.number = Some(4270);
+        assert!(is(&mining, true));
+        mining.measured = None;
+        mining.see(&read("FEYNMALINE"), &facts, &stash);
+        assert!(!is(&mining, true));
+        // The place stays while the game doesn't say, and goes with another.
+        mining.number = None;
+        mining.measured = None;
+        mining.board(&at(&[]), &facts, &mut stash);
+        assert!(is(&mining, true));
+        mining.board(&at(&["Nyx", "Glaciem Ring"]), &facts, &mut stash);
+        assert!(!is(&mining, true));
     }
 
     #[test]

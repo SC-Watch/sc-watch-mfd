@@ -1,6 +1,7 @@
 //! Whether the player's lasers break a rock, and how much of their power that takes.
 //!
-//! A rock gives way when the power that gets into it reaches a fifth of its mass in kilograms.
+//! A rock's charge drains with its mass: a fifth of its kilograms, or 1.45 for each on Nyx I. It
+//! gives way when more power than that gets into it, and doesn't even begin to charge below it.
 //! Resistance keeps some of the power out, and the laser, its modules and a gadget on the rock
 //! change that resistance. The game multiplies what a laser and its modules change, as its mining
 //! HUD shows. For a gadget that hasn't been seen: some of the community's calculators add it,
@@ -9,9 +10,6 @@
 
 use crate::facts::{Effects, Facts, Gadget, Laser, Module};
 use crate::stash::Head;
-
-/// Power needed for each kilogram of rock.
-const POWER_PER_KG: f64 = 0.2;
 
 /// What is fitted at one seat.
 #[derive(Clone, Debug)]
@@ -75,6 +73,8 @@ pub struct Deposit {
     pub mass: f64,
     /// In per cent.
     pub resistance: f64,
+    /// The power it takes for each kilogram.
+    pub per_kg: f64,
 }
 
 /// How much of the lasers' power a rock takes, in per cent: at best, and at worst.
@@ -119,7 +119,7 @@ pub fn takes(rock: Deposit, lasers: &[Fitted<'_>], gadget: Option<&Gadget>, acti
     if lasers.is_empty() || rock.mass <= 0.0 {
         return None;
     }
-    let needed = rock.mass * POWER_PER_KG;
+    let needed = rock.mass * rock.per_kg;
     let resistance = (rock.resistance / 100.0).clamp(0.0, 1.0);
     // How much gets in at worst and at best, at full power, and the least of any one laser.
     let (mut little, mut much, mut least) = (0.0, 0.0, f64::INFINITY);
@@ -143,6 +143,11 @@ pub fn takes(rock: Deposit, lasers: &[Fitted<'_>], gadget: Option<&Gadget>, acti
         worst: percent(little),
         weak: least > needed,
     })
+}
+
+/// The heaviest rock of this kind and resistance that the lasers break, in kilograms.
+pub fn heaviest(rock: Deposit, takes: &Takes) -> f64 {
+    (rock.mass * 100.0 / takes.worst).floor()
 }
 
 /// What the lasers and a gadget make of the rock's instability, at worst.
@@ -243,6 +248,7 @@ pub fn fewest(rock: Deposit, lasers: &[Fitted<'_>], gadget: Option<&Gadget>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::facts::PER_KG;
     use crate::facts::tests::facts;
 
     fn head(laser: &str, modules: &[&str]) -> Head {
@@ -256,6 +262,7 @@ mod tests {
     const ROCK: Deposit = Deposit {
         mass: 7000.0,
         resistance: 36.0,
+        per_kg: PER_KG,
     };
 
     #[test]
@@ -300,6 +307,7 @@ mod tests {
         let large = Deposit {
             mass: 34_000.0,
             resistance: 20.0,
+            per_kg: PER_KG,
         };
         assert_eq!(fewest(large, &lasers, None), Some(vec![2, 0]).map(sorted));
         assert_eq!(fewest(Deposit { mass: 1e6, ..ROCK }, &lasers, None), None);
@@ -320,6 +328,7 @@ mod tests {
         let small = Deposit {
             mass: 1500.0,
             resistance: 0.0,
+            per_kg: PER_KG,
         };
         assert!(takes(small, &helix, None, false).expect("a sum").weak);
         // The small lasers and rocks of a ROC go by the same rule.
@@ -327,6 +336,7 @@ mod tests {
         let gem = Deposit {
             mass: 2.0,
             resistance: 10.0,
+            per_kg: PER_KG,
         };
         let takes = takes(gem, &roc, None, false).expect("a sum");
         assert_eq!(
@@ -349,6 +359,32 @@ mod tests {
         };
         let takes = takes(solid, &arbor, None, false).expect("a sum");
         assert_eq!((takes.verdict(), takes.percent()), (Verdict::No, 9999));
+    }
+
+    /// A rock on Nyx I on 2026-12-31: with all of the laser on it the charge didn't move at all.
+    #[test]
+    fn a_rock_of_nyx_takes_far_more_for_its_mass() {
+        let facts = facts();
+        let pitman = [Fitted::of(&facts, &head("Pitman", &["Focus III", "Rieger-C3"])).expect("known")];
+        let gold = |mass, nyx| Deposit {
+            mass,
+            resistance: 42.0,
+            per_kg: facts.rocks[facts.rock_of("Gold").expect("a rock")]
+                .kind(nyx)
+                .per_kg,
+        };
+        // 3900 × 0.95 × 1.25 × (1 − 0.42 × 1.25) = 2200 get in, and 3122 × 1.45 = 4527 are needed.
+        let there = takes(gold(3122.0, true), &pitman, None, false).expect("a sum");
+        assert_eq!((there.percent(), there.verdict()), (206, Verdict::No));
+        assert_eq!(way(gold(3122.0, true), &pitman, &facts), None);
+        // The same mass anywhere else takes 624.
+        let elsewhere = takes(gold(3122.0, false), &pitman, None, false).expect("a sum");
+        assert_eq!((elsewhere.percent(), elsewhere.verdict()), (29, Verdict::Yes));
+        // What it could be instead.
+        let most = heaviest(gold(3122.0, true), &there);
+        assert!((most - 1517.0).abs() < 1e-9, "{most}");
+        let that = takes(gold(most, true), &pitman, None, false).expect("a sum");
+        assert_eq!((that.percent(), that.verdict()), (100, Verdict::Yes));
     }
 
     #[test]

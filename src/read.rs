@@ -87,6 +87,18 @@ pub fn text(frame: &TelemetryStreamResponse, id: &str) -> String {
     reading(frame, id).map_or_else(|| NO_DATA.to_owned(), |r| r.text)
 }
 
+/// Whether the player is on Nyx I, whose rocks are of their own kind. `None` while the game doesn't
+/// say where they are.
+pub fn on_nyx(frame: &TelemetryStreamResponse) -> Option<bool> {
+    let place = &frame.actor.as_ref()?.state.as_ref()?.location.as_ref()?.hierarchy;
+    let known = !place.is_empty();
+    known.then(|| {
+        place
+            .iter()
+            .any(|p| p.display_name.trim().eq_ignore_ascii_case("Nyx I"))
+    })
+}
+
 fn raw(value: Value<'_>) -> Option<f64> {
     match value {
         Value::F32(v) => Some(f64::from(v)),

@@ -218,10 +218,17 @@ from the ATLS GEO to the MOLE, and for mining by hand.
 - **Hold and refinery**: the page can't see them, so you fill them in: ADD TO HOLD on a rock, then send
   the hold to the refinery with the time it takes. The page counts down and says when a job is ready.
 
-**The break sum is an estimate.** The game's own formula isn't known. The page uses the one that
-players' calculators use (laser power needed = mass × 0.2, less what the rock resists), and where
-those differ on how a gadget and a laser add up, it shows the worse answer. It hasn't been checked on
-real rocks: if it is wrong for yours, please say so in
+**Rocks on Nyx I are a kind of their own.** They are much smaller for the ore in them, take about seven
+times the laser power for their mass, and show about half the usual scan number: gold is 1,782 there and
+3,585 anywhere else. The page knows them by the scan number and by where you are, and says NYX I ROCK
+over the mass. The numbers to look for are those of where you are too.
+
+**The break sum is an estimate.** A rock drains the charge you put into it faster the heavier it is, by
+an amount that is in the game's files: 0.2 for each kilogram, or 1.45 on Nyx I. The page takes the laser
+power that gets past the rock's resistance, and says whether it is more than that. If it isn't, the
+charge doesn't move at all, however long you hold the laser on it, and the page says how heavy a rock
+you can take instead. Where players' calculators differ on how a gadget and a laser add up, it shows the
+worse answer. So far it is checked on a few real rocks only: if it is wrong for yours, please say so in
 [Issues](https://github.com/SC-Watch/sc-watch-mfd/issues) with the numbers. When the game itself calls
 a rock IMPOSSIBLE, the page says so even where the sum finds enough power.
 

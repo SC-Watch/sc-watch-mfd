@@ -103,7 +103,8 @@ def rocks(root):
                     "name": main, "signal": rock["Signature"], "by": by,
                     "tier": next((t for t in TIERS if t in rock["Key"].replace("Uncommon", "Uncommon_")
                                   and (t != "Common" or "Uncommon" not in rock["Key"])), "").upper(),
-                    "space": False, "ground": False, "group": [1, 1], "places": {}, "parts": parts,
+                    "space": False, "ground": False, "group": [1, 1], "per_kg": rock["GlobalParams"]["DecayPerMass"],
+                    "places": {}, "parts": parts,
                 })
                 sizes = deposit.get("Clustering") or {}
                 if by == "ship" and sizes.get("Params"):
@@ -125,8 +126,19 @@ def rocks(root):
         if main in ("Sadaryx", "Saldynium", "Carinite") and by and not any(m == main for _, m in found):
             found[(rock["Signature"], main)] = {
                 "name": main, "signal": rock["Signature"], "by": by, "tier": "", "space": False, "ground": True,
-                "group": [1, 1], "places": {}, "parts": [[main, 50, 100, 0, 0]],
+                "group": [1, 1], "per_kg": rock["GlobalParams"]["DecayPerMass"],
+                "places": {}, "parts": [[main, 50, 100, 0, 0]],
             }
+    # Nyx I has the same ores in rocks of its own: another scan number, and far harder to break for their mass. The data
+    # doesn't say where they are; miners do (https://scminer.rocks/data/ore-by-location/Nyx%20I).
+    for rock in by_id.values():
+        if not rock["Key"].endswith("_v5") or not rock.get("Signature") or rock["Signature"] in (3000, 4000):
+            continue
+        main = plain(rock["Composition"]["Parts"][0]["Name"])
+        usual = next(kept for (_, name), kept in found.items() if name == main and kept["by"] == "ship")
+        usual["nyx"] = {"signal": rock["Signature"], "per_kg": rock["GlobalParams"]["DecayPerMass"]}
+        usual["places"][("Nyx I", "Nyx")] = 0
+        usual["ground"] = True
     out = []
     for rock in sorted(found.values(), key=lambda r: (r["signal"], r["name"])):
         rock["places"] = [[n, s, p] for (n, s), p in sorted(rock["places"].items(), key=lambda i: (-i[1], i[0][1], i[0][0]))]
@@ -312,7 +324,7 @@ def blueprints(root):
 
 def main():
     root, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-    said = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%s|%h"], capture_output=True, text=True, check=True)
+    said = subprocess.run(["git", "-C", str(root), "log", "-1", "--abbrev=8", "--format=%s|%h"], capture_output=True, text=True, check=True)
     version, commit = said.stdout.strip().split("|")
     lasers, modules, gadgets = gear(root)
     missions, prints, effects = blueprints(root)

@@ -31,7 +31,7 @@ pub struct Part {
 pub struct Place {
     pub name: String,
     pub system: String,
-    /// How many of the rocks there are of this kind, in per cent.
+    /// How many of the rocks there are of this kind, in per cent. 0 where nobody knows.
     pub share: f32,
 }
 
@@ -60,9 +60,30 @@ pub struct Rock {
     pub ground: bool,
     /// How many of them the game puts together.
     pub group: (u32, u32),
+    /// The laser power it takes for each kilogram.
+    pub per_kg: f64,
+    /// The same ore in the rocks of Nyx I, if there is any.
+    pub nyx: Option<Kind>,
     pub parts: Vec<Part>,
     /// Where it is, the most likely place first.
     pub places: Vec<Place>,
+}
+
+impl Rock {
+    /// The rock as it is on Nyx I, or anywhere else.
+    pub fn kind(&self, on_nyx: bool) -> Kind {
+        self.nyx.filter(|_| on_nyx).unwrap_or(Kind {
+            signal: self.signal,
+            per_kg: self.per_kg,
+        })
+    }
+}
+
+/// What sets the rocks of Nyx I apart from others with the same ore in them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Kind {
+    pub signal: u32,
+    pub per_kg: f64,
 }
 
 /// What a laser, module or gadget changes, in per cent.
@@ -295,10 +316,15 @@ pub fn duration(seconds: u32) -> String {
 pub struct Match {
     pub rock: usize,
     pub count: u32,
+    /// They are the rocks of Nyx I.
+    pub nyx: bool,
 }
 
 /// The most deposits together that a number is looked up for, of those mined on foot or by ROC.
 const MOST_DEPOSITS: u32 = 25;
+
+/// The laser power a kilogram of any rock takes that isn't one of Nyx I's.
+pub const PER_KG: f64 = 0.2;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
@@ -367,50 +393,90 @@ impl Facts {
         whole.then_some(facts)
     }
 
-    /// What a scan number can be, the likeliest first. Empty if no rock has it.
-    pub fn identify(&self, number: u32) -> Vec<Match> {
-        let mut found: Vec<Match> = (0..self.rocks.len())
-            .filter_map(|rock| {
-                let r = &self.rocks[rock];
-                let count = number / r.signal.max(1);
+    /// Every number a rock's scan can begin with: its own, and that of the same ore on Nyx I.
+    fn signals(&self) -> impl Iterator<Item = (Match, u32)> {
+        self.rocks.iter().enumerate().flat_map(|(rock, r)| {
+            let one = move |nyx| Match { rock, count: 1, nyx };
+            let there = r.nyx.map(|k| (one(true), k.signal));
+            [Some((one(false), r.signal)), there].into_iter().flatten()
+        })
+    }
+
+    /// The number `count` of them show together.
+    pub fn number(&self, of: Match) -> u32 {
+        self.rocks[of.rock].kind(of.nyx).signal * of.count
+    }
+
+    /// What a scan number can be, the likeliest first. Empty if no rock has it. Two rocks of Nyx I
+    /// can show what one shows elsewhere: `on_nyx` says where the player is.
+    pub fn identify(&self, number: u32, on_nyx: bool) -> Vec<Match> {
+        let mut found: Vec<Match> = self
+            .signals()
+            .filter_map(|(of, signal)| {
+                let r = &self.rocks[of.rock];
+                let count = number / signal.max(1);
                 let most = if r.by == By::Ship {
                     r.group.1
                 } else {
                     MOST_DEPOSITS
                 };
-                (number > 0 && number.is_multiple_of(r.signal.max(1)) && count <= most)
-                    .then_some(Match { rock, count })
+                (number > 0 && number.is_multiple_of(signal.max(1)) && count <= most)
+                    .then_some(Match { count, ..of })
             })
             .collect();
+        let here = |m: &Match| m.nyx == on_nyx;
+        if found.iter().any(here) {
+            found.retain(here);
+        }
         found.sort_by_key(|m| m.count);
         found
     }
 
-    /// What the number may become once it is all typed: rocks whose number begins like this.
-    pub fn beginning(&self, typed: &str) -> Vec<Match> {
+    /// What the number may become once it is all typed: rocks whose number begins like this, those
+    /// of where the player is first.
+    pub fn beginning(&self, typed: &str, on_nyx: bool) -> Vec<Match> {
         let mut found = Vec::new();
         for count in 1..=6 {
-            for (rock, r) in self.rocks.iter().enumerate() {
-                if count <= r.group.1 && (r.signal * count).to_string().starts_with(typed) {
-                    found.push(Match { rock, count });
-                }
-            }
+            let of = self.signals().map(|(of, _)| Match { count, ..of });
+            found.extend(
+                of.filter(|m| count <= self.rocks[m.rock].group.1)
+                    .filter(|m| self.number(*m).to_string().starts_with(typed)),
+            );
         }
+        found.sort_by_key(|m| m.nyx != on_nyx);
         found
     }
 
     /// The rock number nearest to one that no rock has, as after a wrong reading.
     pub fn nearest(&self, number: u32) -> Option<Match> {
-        let all = self.rocks.iter().enumerate().flat_map(|(rock, r)| {
+        let all = self.signals().flat_map(|(of, _)| {
+            let r = &self.rocks[of.rock];
             let most = if r.by == By::Ship { r.group.1 } else { 1 };
-            (1..=most).map(move |count| Match { rock, count })
+            (1..=most).map(move |count| Match { count, ..of })
         });
-        all.min_by_key(|m| (self.rocks[m.rock].signal * m.count).abs_diff(number))
+        all.min_by_key(|m| self.number(*m).abs_diff(number))
     }
 
     /// The rock to look for to get an ore.
     pub fn rock_of(&self, ore: &str) -> Option<usize> {
         self.rocks.iter().position(|r| r.name == ore)
+    }
+
+    /// The rock that the game's mining HUD calls this: `GOLD (ORE)`, `RAW SILICON`.
+    pub fn rock_called(&self, name: &str) -> Option<usize> {
+        let name = name.to_uppercase();
+        let name = name.split('(').next().unwrap_or_default().trim();
+        let name = match name.strip_prefix("RAW ").unwrap_or(name) {
+            "ICE" => "PRESSURIZED ICE",
+            name => name,
+        };
+        self.rocks.iter().position(|r| r.name.eq_ignore_ascii_case(name))
+    }
+
+    /// What the rocks of Nyx I take for each kilogram, whatever is in them.
+    pub fn nyx_per_kg(&self) -> f64 {
+        let kinds = self.rocks.iter().filter_map(|r| r.nyx);
+        kinds.map(|k| k.per_kg).fold(PER_KG, f64::max)
     }
 
     pub fn blueprint(&self, name: &str) -> Option<&Blueprint> {
@@ -487,6 +553,14 @@ fn rock(value: &Value) -> Option<Rock> {
         space: flag("space")?,
         ground: flag("ground")?,
         group: (*group.first()?, *group.get(1)?),
+        per_kg: number(value, "per_kg")?,
+        nyx: match value.get("nyx") {
+            Some(kind) => Some(Kind {
+                signal: whole(kind.get("signal")?).filter(|s| *s > 0)?,
+                per_kg: number(kind, "per_kg")?,
+            }),
+            None => None,
+        },
         parts: list(value, "parts", |p| {
             let quality = (whole(p.get(3)?)?, whole(p.get(4)?)?);
             Some(Part {
@@ -636,7 +710,7 @@ pub mod tests {
     fn a_scan_number_says_what_the_rock_is() {
         let facts = facts();
         let is = |number| {
-            let found = facts.identify(number);
+            let found = facts.identify(number, false);
             let names: Vec<_> = found
                 .iter()
                 .map(|m| (facts.rocks[m.rock].name.as_str(), m.count))
@@ -653,24 +727,48 @@ pub mod tests {
         assert!(is(8000).contains(&"Beradom 2".to_owned()));
         let near = facts.nearest(3171).expect("some rock");
         assert_eq!(facts.rocks[near.rock].name, "Quantainium");
-        let next = facts.beginning("317");
+        let next = facts.beginning("317", false);
         assert_eq!(facts.rocks[next[0].rock].name, "Quantainium");
+        let gold = facts.beginning("178", true)[0];
+        assert_eq!((facts.rocks[gold.rock].name.as_str(), gold.nyx), ("Gold", true));
+        assert_eq!(facts.number(facts.nearest(1783).expect("some rock")), 1782);
     }
 
-    /// Two kinds of rock for ships never share a number, however many lie together.
+    /// Two kinds of rock for ships never share a number in one place, however many lie together.
     #[test]
     fn no_two_ship_rocks_are_mistaken_for_each_other() {
         let facts = facts();
-        for rock in facts.rocks.iter().filter(|r| r.by == By::Ship) {
-            for count in 1..=rock.group.1 {
-                assert_eq!(
-                    facts.identify(rock.signal * count).len(),
-                    1,
-                    "{} {count}",
-                    rock.name
-                );
+        let ships = || (0..facts.rocks.len()).filter(|r| facts.rocks[*r].by == By::Ship);
+        for (rock, nyx) in ships().flat_map(|r| [(r, false), (r, true)]) {
+            let r = &facts.rocks[rock];
+            for count in 1..=r.group.1 {
+                if nyx && r.nyx.is_none() {
+                    continue;
+                }
+                let of = Match { rock, count, nyx };
+                assert_eq!(facts.identify(facts.number(of), nyx), [of], "{} {count}", r.name);
             }
         }
+    }
+
+    #[test]
+    fn nyx_has_heavier_rocks_of_the_same_ores() {
+        let facts = facts();
+        let there: Vec<_> = facts.rocks.iter().filter_map(|r| Some((r, r.nyx?))).collect();
+        assert_eq!(there.len(), 14);
+        for (rock, kind) in there {
+            assert!((kind.per_kg - 1.45).abs() < 1e-9 && (rock.per_kg - PER_KG).abs() < 1e-9);
+            assert!(rock.places.iter().any(|p| p.name == "Nyx I"), "{}", rock.name);
+        }
+        assert!(facts.rocks.iter().all(|r| (r.per_kg - PER_KG).abs() < 1e-9));
+        assert!((facts.nyx_per_kg() - 1.45).abs() < 1e-9);
+        let called = |name| facts.rock_called(name).map(|r| facts.rocks[r].name.as_str());
+        assert_eq!(called("GOLD (ORE)"), Some("Gold"));
+        assert_eq!(called("HEPHAESTANITE (R)"), Some("Hephaestanite"));
+        assert_eq!(called("RAW SILICON"), Some("Silicon"));
+        assert_eq!(called("ICE"), Some("Pressurized Ice"));
+        assert_eq!(called("FEYNMALINE"), Some("Feynmaline"));
+        assert_eq!(called("SOMETHING"), None);
     }
 
     #[test]

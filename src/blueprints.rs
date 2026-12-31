@@ -262,6 +262,8 @@ pub struct Blueprints {
     quality: f64,
     pad: Option<(String, Pad)>,
     sure: Sure,
+    /// The player is on Nyx I, where the ores have other scan numbers.
+    on_nyx: bool,
 }
 
 impl Default for Blueprints {
@@ -277,6 +279,7 @@ impl Default for Blueprints {
             quality: 1000.0,
             pad: None,
             sure: Sure::default(),
+            on_nyx: false,
         }
     }
 }
@@ -297,11 +300,11 @@ fn enough(material: &(String, Amount, f64)) -> bool {
     material.2 + 1e-6 >= material.1.number()
 }
 
-/// How to find a material: `SCAN 4,270`, `MINED ON FOOT`.
-fn found_as(facts: &Facts, material: &str) -> String {
+/// How to find a material where the player is: `SCAN 4,270`, `MINED ON FOOT`.
+fn found_as(facts: &Facts, material: &str, on_nyx: bool) -> String {
     match facts.rock_of(material).map(|r| &facts.rocks[r]) {
         Some(rock) => match rock.by {
-            By::Ship => format!("SCAN {}", thousands(i64::from(rock.signal))),
+            By::Ship => format!("SCAN {}", thousands(i64::from(rock.kind(on_nyx).signal))),
             By::Vehicle => "ROC OR ATLS GEO".to_owned(),
             By::Hand => "MINED ON FOOT".to_owned(),
         },
@@ -352,6 +355,7 @@ impl Blueprints {
     /// Draws the page. Returns the id and name of something whose shops the player wants to see.
     pub fn page(&mut self, ui: &mut Ui, view: &View<'_>, stash: &mut Stash) -> Option<(String, String)> {
         let mut wanted = None;
+        self.on_nyx = read::on_nyx(view.frame).unwrap_or(self.on_nyx);
         ScrollArea::vertical()
             .id_salt("blueprints")
             .auto_shrink(false)
@@ -485,7 +489,7 @@ impl Blueprints {
             let hint = if raw > 0.0 && !w.enough() {
                 format!("{} IN THE HOLD", scu(raw))
             } else {
-                found_as(facts, &w.material)
+                found_as(facts, &w.material, self.on_nyx)
             };
             let at = pos2(name.right() + 8.0, y + 1.0);
             let room = numbers.left() - at.x - 6.0;
@@ -1104,7 +1108,10 @@ impl Blueprints {
                 BRIGHT,
                 room,
             );
-            let mut words = vec![need.part.to_uppercase(), found_as(facts, &need.material)];
+            let mut words = vec![
+                need.part.to_uppercase(),
+                found_as(facts, &need.material, self.on_nyx),
+            ];
             if need.quality > 0 {
                 words.push(format!("QUALITY {} OR MORE", need.quality));
             }
