@@ -202,6 +202,12 @@ pub const BIG_UI: Control = Control::switch(
     "v_weapon_ui_scale_on",
     "v_weapon_ui_scale_off",
 );
+pub const ADVANCED_HUD: Control = Control::switch(
+    "ADVANCED HUD",
+    Reads::AdvancedHud,
+    "v_flight_advanced_hud_on",
+    "v_flight_advanced_hud_off",
+);
 
 // Modes.
 pub const GUNS: Control =
@@ -270,7 +276,16 @@ pub static GROUPS: [Group; 8] = [
     },
     Group {
         name: "WEAPONS",
-        controls: &[GIMBALS, STAGGER, LAG, SINGLE_PIPS, PIP_FADE, PRECISION, BIG_UI],
+        controls: &[
+            GIMBALS,
+            STAGGER,
+            LAG,
+            SINGLE_PIPS,
+            PIP_FADE,
+            PRECISION,
+            BIG_UI,
+            ADVANCED_HUD,
+        ],
     },
     Group {
         name: "LANDING",

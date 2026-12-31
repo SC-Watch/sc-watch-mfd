@@ -13,7 +13,7 @@ use sc_telemetry_client::stream::ConnectionStatus;
 use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 use crate::alert;
-use crate::blueprints::{self, Blueprints};
+use crate::blueprints::{self, Ask, Blueprints};
 use crate::buttons::Hand;
 use crate::cockpit::Cockpit;
 use crate::config;
@@ -30,6 +30,7 @@ use crate::gamelog::{Follower, Status};
 use crate::hangar::Hangar;
 use crate::link::{Link, Source};
 use crate::mining::{self, Mining};
+use crate::missions::{self, Missions};
 use crate::pages::{self, Page, View};
 use crate::received::Watcher;
 use crate::report::{self, Report, Seen};
@@ -87,6 +88,7 @@ pub struct App {
     stash: Stash,
     mining: Mining,
     blueprints: Blueprints,
+    missions: Missions,
     shops: Shops,
     /// Finds the blueprints the player received in the game's logs. `None` as for `log`.
     received: Option<Watcher>,
@@ -161,6 +163,7 @@ impl App {
             stash,
             mining,
             blueprints: Blueprints::default(),
+            missions: Missions::default(),
             shops,
             received,
             scan: Scan::usual(),
@@ -230,6 +233,7 @@ impl App {
                 Key::Num6,
                 Key::Num7,
                 Key::Num8,
+                Key::Num9,
             ];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
@@ -254,6 +258,7 @@ impl App {
         match self.page {
             Page::Mining => self.mining.typing(),
             Page::Blueprints => self.blueprints.typing(),
+            Page::Missions => self.missions.typing(),
             Page::Shops => self.shops.typing(),
             _ => false,
         }
@@ -261,23 +266,33 @@ impl App {
 
     /// The keys along the top. Returns the room between those for the pages and AUTO.
     fn soft_keys(&mut self, ui: &mut Ui) -> Rect {
-        let least = if ui.available_width() < 760.0 { 54.0 } else { 72.0 };
+        let wide = |text: &str| {
+            let text = ui
+                .painter()
+                .layout_no_wrap(text.to_owned(), sans(theme::BODY), BRIGHT);
+            text.size().x
+        };
+        let mut words: Vec<f32> = Page::ALL.iter().map(|p| wide(p.key())).collect();
+        words.push(wide("AUTO"));
+        let (width, padding) = tops(&words, ui.available_width(), ui.spacing().item_spacing.x);
         ui.horizontal(|ui| {
+            ui.spacing_mut().button_padding.x = padding;
             for page in Page::ALL {
                 let chosen = self.page.key() == page.key();
-                if soft_key(ui, page.key(), chosen, !self.auto && chosen, least).clicked() {
+                if soft_key(ui, page.key(), chosen, !self.auto && chosen, width).clicked() {
                     self.page = page;
                     self.auto = false;
                 }
             }
             let left = ui.cursor().left();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let auto = soft_key(ui, "AUTO", self.auto, self.auto, least);
+                let auto = soft_key(ui, "AUTO", self.auto, self.auto, width);
                 if auto.clicked() {
                     self.auto = true;
                     // Typing holds the page, but not against this key.
                     self.mining.leave();
                     self.blueprints.leave();
+                    self.missions.leave();
                     self.shops.leave();
                 }
                 auto.rect.with_min_x(left).with_max_x(auto.rect.left() - 8.0)
@@ -443,6 +458,11 @@ impl App {
                 };
                 let (desk, hand) = (&mut self.desk, &mut self.hand);
                 let emote = self.foot.page(ui, &view, &game, desk, hand, now);
+                if std::mem::take(&mut self.foot.contract) {
+                    self.missions.open_tracked();
+                    self.page = Page::Missions;
+                    self.auto = false;
+                }
                 press = emote.or(press);
             }
             Page::System | Page::Performance => {
@@ -462,7 +482,7 @@ impl App {
                 }
             }
             // Drawn above.
-            Page::Mining | Page::Blueprints | Page::Shops => {}
+            Page::Mining | Page::Blueprints | Page::Missions | Page::Shops => {}
             Page::Nav => {
                 // What doesn't fit over the buttons in a small window scrolls.
                 ScrollArea::vertical()
@@ -479,7 +499,7 @@ impl App {
         }
     }
 
-    /// The pages for mining, blueprints and shops, which the telemetry has nothing for.
+    /// The pages for mining, blueprints, missions and shops, which the telemetry has nothing for.
     fn gathering(&mut self, ui: &mut Ui, frame: &TelemetryStreamResponse) {
         if self.page == Page::Shops {
             let view = shops::View {
@@ -517,6 +537,17 @@ impl App {
                 now,
             };
             self.mining.page(ui, &view, &mut self.stash);
+        } else if self.page == Page::Missions {
+            let contract = self.link.contract();
+            let view = missions::View {
+                frame,
+                facts,
+                contract: contract.as_ref(),
+            };
+            if let Some(blueprint) = self.missions.page(ui, &view, &mut self.stash) {
+                self.blueprints.open(&blueprint);
+                self.page = Page::Blueprints;
+            }
         } else {
             let sold = |id: &str| self.shops.is_sold(id);
             let view = blueprints::View {
@@ -524,9 +555,16 @@ impl App {
                 facts,
                 sold: &sold,
             };
-            if let Some((id, name)) = self.blueprints.page(ui, &view, &mut self.stash) {
-                self.shops.show(&id, &name);
-                self.page = Page::Shops;
+            match self.blueprints.page(ui, &view, &mut self.stash) {
+                Some(Ask::Shops { id, name }) => {
+                    self.shops.show(&id, &name);
+                    self.page = Page::Shops;
+                }
+                Some(Ask::Mission { mission, blueprint }) => {
+                    self.missions.open(mission, &blueprint);
+                    self.page = Page::Missions;
+                }
+                None => {}
             }
         }
         if let Some(problem) = &self.stash.problem {
@@ -659,6 +697,24 @@ fn log_line(log: &Status, off: bool, blueprints: usize) -> String {
     }
 }
 
+/// How wide the keys along the top are at least, and the padding beside their words, so that all of them
+/// fit in the `room` beside each other. The keys with short names give way first.
+fn tops(words: &[f32], room: f32, gap: f32) -> (f32, f32) {
+    let sum = |width: f32, padding: f32| -> f32 {
+        let keys = words.iter().map(|w| (w + 2.0 * padding).ceil().max(width) + gap);
+        keys.sum::<f32>() - gap
+    };
+    let mut width = 72.0;
+    while width > 40.0 && sum(width, 8.0) > room {
+        width -= 1.0;
+    }
+    let mut padding = 8.0;
+    while padding > 1.0 && sum(width, padding) > room {
+        padding -= 1.0;
+    }
+    (width, padding)
+}
+
 /// A key along the top, as the game's screens draw theirs: cyan on a dark key, filled teal when
 /// chosen, with a bright edge when the player chose it rather than AUTO.
 fn soft_key(ui: &mut Ui, text: &str, selected: bool, pinned: bool, least: f32) -> egui::Response {
@@ -713,6 +769,9 @@ impl eframe::App for App {
         }
         if self.page != Page::Blueprints {
             self.blueprints.leave();
+        }
+        if self.page != Page::Missions {
+            self.missions.leave();
         }
         if self.page != Page::Shops {
             self.shops.leave();
@@ -793,5 +852,36 @@ impl eframe::App for App {
 
         ui.ctx()
             .request_repaint_after(Duration::from_millis(if missile { 33 } else { 50 }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_along_the_top_fit_beside_each_other() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut words = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let names = Page::ALL.iter().map(|p| p.key()).chain(["AUTO"]);
+            let wide = |n: &str| {
+                let text = ui
+                    .painter()
+                    .layout_no_wrap(n.to_owned(), sans(theme::BODY), BRIGHT);
+                text.size().x
+            };
+            words = names.map(wide).collect();
+        });
+        output.textures_delta.clear();
+        for (room, least) in [(1900.0, 72.0), (980.0, 72.0), (820.0, 60.0), (660.0, 40.0)] {
+            let (width, padding) = tops(&words, room, 8.0);
+            let keys = words.iter().map(|w| (w + 2.0 * padding).max(width));
+            #[allow(clippy::cast_precision_loss)]
+            let sum = keys.sum::<f32>() + 8.0 * (words.len() - 1) as f32;
+            assert!(sum <= room, "{sum} in {room}");
+            assert!(width >= least && padding >= 4.0, "{room}: {width}, {padding}");
+        }
     }
 }

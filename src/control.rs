@@ -42,6 +42,8 @@ pub enum Reads {
     Operator(ActorOperatorMode),
     /// On while aligning for quantum travel or in it.
     Travel,
+    /// The advanced HUD of the master mode the ship is in: each has a setting of its own.
+    AdvancedHud,
 }
 
 /// How a control stands.
@@ -87,6 +89,15 @@ impl Reads {
                 Switch::Off => Reading::Off,
                 Switch::NotFitted => Reading::NotFitted,
             }),
+            Reads::AdvancedHud => {
+                let mode = ship(frame)?.master_mode.as_ref()?.mode;
+                let field = match VehicleMasterMode::try_from(mode) {
+                    Ok(VehicleMasterMode::Scm) => "hud_adv_scm",
+                    Ok(VehicleMasterMode::Navigation) => "hud_adv_nav",
+                    _ => return None,
+                };
+                Reads::Field(field).read(frame)
+            }
             Reads::Gear => deployment(flight()?.gear),
             Reads::Vtol => deployment(flight()?.vtol),
             Reads::Transform => deployment(flight()?.transformation),

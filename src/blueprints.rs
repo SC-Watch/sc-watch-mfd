@@ -12,9 +12,10 @@ use sc_telemetry_proto::v1::TelemetryStreamResponse;
 
 use crate::cstone::plain;
 use crate::facts::{Amount, Blueprint, By, Facts, Source, duration, scu};
+use crate::missions::{Marks, cells};
 use crate::panel::{
-    AMBER_FILL, Counts, LETTERS, Look, Pad, Sure, Typed, bare, card, cell, columns, key, letters, page_size,
-    put, row_key, rows, star, take, tick,
+    AMBER_FILL, Counts, LETTERS, Look, Pad, Sure, Typed, bare, card, cell, columns, key, page_size, put,
+    row_key, rows, search, star, take, tick,
 };
 use crate::read;
 use crate::stash::{Known, Stash};
@@ -234,7 +235,7 @@ impl Parts {
 }
 
 /// A grade's letter in a box, the brighter the better. `right` is the middle of its right edge.
-fn badge(painter: &Painter, right: Pos2, grade: char) -> Rect {
+pub fn badge(painter: &Painter, right: Pos2, grade: char) -> Rect {
     let area = Align2::RIGHT_CENTER.anchor_size(right, vec2(20.0, 20.0));
     let (fill, edge, colour) = match grade {
         'A' => (CYAN, CYAN, BG),
@@ -246,6 +247,15 @@ fn badge(painter: &Painter, right: Pos2, grade: char) -> Rect {
     let at = area.center();
     painter.text(at, Align2::CENTER_CENTER, grade, sans(13.0), colour);
     area
+}
+
+/// Another page that the player wants to see.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// The shops of a thing.
+    Shops { id: String, name: String },
+    /// A mission, by its place in the facts, that gives a blueprint.
+    Mission { mission: usize, blueprint: String },
 }
 
 pub struct Blueprints {
@@ -310,7 +320,7 @@ fn found_as(facts: &Facts, material: &str) -> String {
 }
 
 /// The missions that give a blueprint, the likeliest in the player's system first.
-fn sources<'a>(blueprint: &'a Blueprint, facts: &Facts, system: &str) -> Vec<&'a Source> {
+pub fn sources<'a>(blueprint: &'a Blueprint, facts: &Facts, system: &str) -> Vec<&'a Source> {
     let mut all: Vec<_> = blueprint.from.iter().collect();
     let elsewhere = |s: &Source| {
         let systems = &facts.missions[s.mission].systems;
@@ -349,8 +359,8 @@ impl Blueprints {
         self.pad = None;
     }
 
-    /// Draws the page. Returns the id and name of something whose shops the player wants to see.
-    pub fn page(&mut self, ui: &mut Ui, view: &View<'_>, stash: &mut Stash) -> Option<(String, String)> {
+    /// Draws the page. Returns the other page that the player wants to see.
+    pub fn page(&mut self, ui: &mut Ui, view: &View<'_>, stash: &mut Stash) -> Option<Ask> {
         let mut wanted = None;
         ScrollArea::vertical()
             .id_salt("blueprints")
@@ -359,11 +369,11 @@ impl Blueprints {
                 let (mut rest, _) = ui.allocate_exact_size(page_size(ui, LEAST), Sense::hover());
                 let top = take(&mut rest, 42.0, 8.0);
                 self.tabs(ui, top, view.facts, stash);
-                if self.tab == Tab::Hunt {
-                    self.hunt(ui, rest, view, stash);
+                wanted = if self.tab == Tab::Hunt {
+                    self.hunt(ui, rest, view, stash)
                 } else {
-                    wanted = self.list(ui, rest, view, stash);
-                }
+                    self.list(ui, rest, view, stash)
+                };
             });
         wanted
     }
@@ -412,7 +422,8 @@ impl Blueprints {
 
     // The hunt.
 
-    fn hunt(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, stash: &mut Stash) {
+    fn hunt(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, stash: &mut Stash) -> Option<Ask> {
+        let mut ask = None;
         let facts = view.facts;
         let [left, right] = columns(rect, GAP, [1.95, 1.0]);
         if let Some((material, mut pad)) = self.pad.take() {
@@ -426,7 +437,7 @@ impl Blueprints {
                 self.pad = Some((material, pad));
             }
         } else {
-            self.cards(ui, left, view, stash);
+            ask = self.cards(ui, left, view, stash);
         }
 
         let mut rest = heading(ui, right, "ALL I STILL NEED", Some(("TOUCH TO TYPE", DIM)));
@@ -442,7 +453,7 @@ impl Blueprints {
                         targets on the MINING page.";
             let text = paragraph(ui.painter(), text, sans(13.0), MUTED, rest.width(), 6);
             ui.painter().galley(rest.min, text, MUTED);
-            return;
+            return ask;
         }
         rows(ui, rest, "wanted", 46.0, wanted.len(), |ui, area, i| {
             let w = &wanted[i];
@@ -501,9 +512,10 @@ impl Blueprints {
                 colour,
             );
         });
+        ask
     }
 
-    fn cards(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, stash: &mut Stash) {
+    fn cards(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, stash: &mut Stash) -> Option<Ask> {
         let facts = view.facts;
         let body = heading(ui, rect, "MY HUNT", Some(("WHAT TO DO NEXT IS AMBER", DIM)));
         let hunts = stash.hunts().to_vec();
@@ -513,17 +525,24 @@ impl Blueprints {
                         can craft it.";
             let text = paragraph(ui.painter(), text, sans(14.0), MUTED, body.width(), 6);
             ui.painter().galley(body.min + vec2(0.0, 4.0), text, MUTED);
-            return;
+            return None;
         }
         let system = read::text(view.frame, "location_system");
+        let mut ask = None;
         rows(ui, body, "hunts", 126.0, hunts.len(), |ui, area, i| {
             let area = area.with_max_y(area.bottom() - 7.0);
             let Some(blueprint) = facts.blueprint(&hunts[i]) else {
                 self.gone(ui, area, &hunts[i], stash);
                 return;
             };
-            self.card(ui, area, blueprint, facts, &system, stash);
+            if let Some(mission) = self.card(ui, area, blueprint, facts, &system, stash) {
+                ask = Some(Ask::Mission {
+                    mission,
+                    blueprint: blueprint.name.clone(),
+                });
+            }
         });
+        ask
     }
 
     /// A hunt for something that the game has no more.
@@ -556,6 +575,7 @@ impl Blueprints {
         }
     }
 
+    /// What to do next for a blueprint. Returns its mission if the player wants to see that.
     fn card(
         &mut self,
         ui: &Ui,
@@ -564,7 +584,8 @@ impl Blueprints {
         facts: &Facts,
         system: &str,
         stash: &mut Stash,
-    ) {
+    ) -> Option<usize> {
+        let mut wanted = None;
         let painter = ui.painter_at(rect);
         card(&painter, rect, ROW, LINE);
         let has = stash.has(blueprint);
@@ -664,6 +685,17 @@ impl Blueprints {
                 None if blueprint.event => "FROM AN EVENT",
                 None => "NOT KNOWN HOW",
             };
+            if let Some(source) = all.first() {
+                let name = &facts.missions[source.mission].title;
+                let area = first.expand2(vec2(0.0, 3.0));
+                let response = bare(ui, area, (&blueprint.name, "mission"), name, Look::Plain);
+                if response.clicked() {
+                    wanted = Some(source.mission);
+                }
+                let at = pos2(first.right() - 9.0, first.top() + 21.0);
+                let colour = if response.hovered() { BRIGHT } else { CYAN };
+                put(&painter, at, Align2::RIGHT_CENTER, ">", sans(15.0), colour, 20.0);
+            }
             let body = step(first, label, title, AMBER);
             if let Some(source) = all.first() {
                 let mission = &facts.missions[source.mission];
@@ -740,6 +772,7 @@ impl Blueprints {
             };
             lines(body, &[text.to_owned()]);
         }
+        wanted
     }
 
     // The list.
@@ -766,13 +799,7 @@ impl Blueprints {
         (list.collect(), counts)
     }
 
-    fn list(
-        &mut self,
-        ui: &mut Ui,
-        rect: Rect,
-        view: &View<'_>,
-        stash: &mut Stash,
-    ) -> Option<(String, String)> {
+    fn list(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, stash: &mut Stash) -> Option<Ask> {
         let facts = view.facts;
         let mut rest = rect;
         let filters = take(&mut rest, 40.0, 7.0);
@@ -840,17 +867,28 @@ impl Blueprints {
             return None;
         };
         let system = read::text(view.frame, "location_system");
+        let marks = Marks::of(facts, stash);
+        let mission;
         let shops = if narrow {
             // One under the other, as there is no room beside.
             let missions = middle.with_min_y(middle.bottom() - (middle.height() * 0.32).max(100.0));
             middle = middle.with_max_y(missions.top() - 6.0);
-            missions_of(ui, missions, blueprint, facts, &system);
+            mission = missions_of(ui, missions, blueprint, facts, &system, &marks);
             self.item(ui, middle, blueprint, view, stash)
         } else {
-            missions_of(ui, right, blueprint, facts, &system);
+            mission = missions_of(ui, right, blueprint, facts, &system, &marks);
             self.item(ui, middle, blueprint, view, stash)
         };
-        shops.then(|| (blueprint.id.clone(), blueprint.name.clone()))
+        if shops {
+            return Some(Ask::Shops {
+                id: blueprint.id.clone(),
+                name: blueprint.name.clone(),
+            });
+        }
+        mission.map(|mission| Ask::Mission {
+            mission,
+            blueprint: blueprint.name.clone(),
+        })
     }
 
     fn names(
@@ -934,40 +972,18 @@ impl Blueprints {
             n => format!("{} FOUND", thousands(i64::try_from(n).unwrap_or_default())),
         };
         let colour = if found == 0 { AMBER } else { ON };
-        let mut rest = heading(ui, rect, "SEARCH", Some((&note, colour)));
-        let top = take(&mut rest, 48.0, 8.0);
-        let done = top.with_min_x(top.right() - 84.0);
-        let clear = done.translate(vec2(-90.0, 0.0));
-        let field = top.with_max_x(clear.left() - 6.0);
-        let painter = ui.painter_at(field);
-        card(&painter, field, ROW, CYAN);
-        let at = field.left_center() + vec2(12.0, 0.0);
-        let room = field.width() - 24.0;
-        if self.search.is_empty() {
-            put(
-                &painter,
-                at,
-                Align2::LEFT_CENTER,
-                "TYPE A PART OF ITS NAME",
-                sans(15.0),
-                DIM,
-                room,
-            );
-        } else {
-            let lit = ui.ctx().input(|i| i.time).fract() < 0.5;
-            let text = format!("{}{}", self.search, if lit { "_" } else { " " });
-            put(&painter, at, Align2::LEFT_CENTER, &text, sans(21.0), BRIGHT, room);
-        }
-        if key(ui, clear, "clear search", "CLEAR", "", Look::Plain) {
-            self.search.clear();
-        }
-        if key(ui, done, "done search", "DONE", "", Look::Chosen) {
-            self.typing = false;
-        }
-        let height = rest.height().min(LETTERS * 1.3);
-        if letters(ui, rest.with_max_y(rest.top() + height), &mut self.search) {
+        let rect = rect.with_max_y(rect.top() + rect.height().min(LETTERS * 1.3 + 81.0));
+        match search(
+            ui,
+            rect,
+            &mut self.search,
+            "TYPE A PART OF ITS NAME",
+            (&note, colour),
+        ) {
+            Typed::Nothing => {}
             // What is found may be of any kind.
-            self.group = 0;
+            Typed::Changed => self.group = 0,
+            Typed::Done => self.typing = false,
         }
     }
 
@@ -1203,14 +1219,22 @@ fn how_known(known: Known) -> &'static str {
     }
 }
 
-fn missions_of(ui: &mut Ui, rect: Rect, blueprint: &Blueprint, facts: &Facts, system: &str) {
+/// The missions that give a blueprint, a key for each. Returns the one touched.
+fn missions_of(
+    ui: &mut Ui,
+    rect: Rect,
+    blueprint: &Blueprint,
+    facts: &Facts,
+    system: &str,
+    marks: &Marks,
+) -> Option<usize> {
     let all = sources(blueprint, facts, system);
     let note = match all.len() {
-        0 => String::new(),
-        1 => "1 MISSION".to_owned(),
-        n => format!("{n} MISSIONS"),
+        0 => "",
+        1 => "TOUCH TO SEE ALL IT GIVES",
+        _ => "TOUCH ONE TO SEE ALL IT GIVES",
     };
-    let body = heading(ui, rect, "WHO GIVES IT", Some((&note, DIM)));
+    let body = heading(ui, rect, "WHO GIVES IT", Some((note, DIM)));
     if all.is_empty() {
         let text = if blueprint.start {
             "Everyone has it from the start."
@@ -1222,22 +1246,28 @@ fn missions_of(ui: &mut Ui, rect: Rect, blueprint: &Blueprint, facts: &Facts, sy
         };
         let text = paragraph(ui.painter(), text, sans(13.0), MUTED, body.width(), 5);
         ui.painter().galley(body.min, text, MUTED);
-        return;
+        return None;
     }
+    let mut touched = None;
     rows(
         ui,
         body,
         ("missions", &blueprint.name),
-        68.0,
+        72.0,
         all.len(),
         |ui, area, i| {
             let source = all[i];
             let mission = &facts.missions[source.mission];
             let area = area.with_max_y(area.bottom() - 6.0);
+            if bare(ui, area, ("mission", source.mission), &mission.title, Look::Opens).clicked() {
+                touched = Some(source.mission);
+            }
             let painter = ui.painter_at(area);
             let here = mission.systems.iter().any(|s| s.eq_ignore_ascii_case(system));
-            card(&painter, area, ROW, LINE);
             let inner = area.shrink2(vec2(10.0, 6.0));
+            let at = pos2(inner.right(), inner.top() + 8.0);
+            let open = put(&painter, at, Align2::RIGHT_CENTER, ">", sans(15.0), CYAN, 20.0);
+            let room = open.left() - inner.left() - 6.0;
             put(
                 &painter,
                 inner.min,
@@ -1245,17 +1275,7 @@ fn missions_of(ui: &mut Ui, rect: Rect, blueprint: &Blueprint, facts: &Facts, sy
                 &mission.title,
                 sans(13.5),
                 BRIGHT,
-                inner.width(),
-            );
-            let middle = inner.left_center() + vec2(0.0, 2.0);
-            put(
-                &painter,
-                middle,
-                Align2::LEFT_CENTER,
-                &mission.giver,
-                sans(12.0),
-                CYAN,
-                inner.width(),
+                room,
             );
             let odds = if source.chance < 1.0 {
                 format!("1 OF {}, {:.0}% OF THE TIME", source.of, source.chance * 100.0)
@@ -1264,41 +1284,82 @@ fn missions_of(ui: &mut Ui, rect: Rect, blueprint: &Blueprint, facts: &Facts, sy
             } else {
                 format!("1 OF {}", source.of)
             };
-            let foot = inner.right_bottom();
+            let y = inner.center().y + 1.0;
+            let half = inner.width() * 0.5;
+            let at = pos2(inner.right(), y);
             let odds = put(
                 &painter,
-                foot,
-                Align2::RIGHT_BOTTOM,
+                at,
+                Align2::RIGHT_CENTER,
                 &odds,
                 sans(11.0),
                 BRIGHT,
-                inner.width() * 0.5,
+                half,
             );
-            let half = (odds.left() - inner.left() - 12.0) / 2.0;
-            let rank = mission.rank.to_uppercase();
+            let at = pos2(inner.left(), y);
+            let room = odds.left() - at.x - 8.0;
             put(
                 &painter,
-                inner.left_bottom(),
-                Align2::LEFT_BOTTOM,
-                &rank,
+                at,
+                Align2::LEFT_CENTER,
+                &mission.giver,
+                sans(12.0),
+                CYAN,
+                room,
+            );
+
+            let tally = marks.tally(&mission.prints);
+            let foot = inner.right_bottom();
+            let text = format!("{} YOURS", tally.text());
+            let yours = put(
+                &painter,
+                foot,
+                Align2::RIGHT_BOTTOM,
+                &text,
                 sans(10.5),
                 MUTED,
                 half,
             );
-            let at = pos2(inner.left() + half + 8.0, inner.bottom());
+            let mut words = vec![mission.rank.to_uppercase()];
+            words.retain(|w| !w.is_empty());
+            let at = inner.left_bottom();
+            let rank = put(
+                &painter,
+                at,
+                Align2::LEFT_BOTTOM,
+                &words.join(" "),
+                sans(10.5),
+                MUTED,
+                half * 0.8,
+            );
+            let at = pos2(
+                if words.is_empty() {
+                    at.x
+                } else {
+                    rank.right() + 8.0
+                },
+                at.y,
+            );
             let colour = if here { CYAN } else { MUTED };
             let systems = mission.systems.join(", ");
-            put(
+            let room = yours.left() - at.x - 8.0;
+            let systems = put(
                 &painter,
                 at,
                 Align2::LEFT_BOTTOM,
                 &systems,
                 sans(10.5),
                 colour,
-                half,
+                room,
             );
+            let right = pos2(yours.left() - 7.0, foot.y - 6.5);
+            let room = right.x - systems.right() - 10.0;
+            if room > 40.0 {
+                cells(&painter, right, room, tally);
+            }
         },
     );
+    touched
 }
 
 #[cfg(test)]

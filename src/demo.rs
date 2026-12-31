@@ -166,14 +166,15 @@ fn contract(t: f64, opens_stream: bool) -> ActorContract {
     // The game sends the details once per revision to each client; here, in the first second of
     // each revision and in the first frame of a stream.
     let (revision, since, done, objective) = if t < ARRIVE + 5.0 {
-        (1, 0.0, 1, "Fly the cargo to Kestrel III")
+        (1, 0.0, 1, "Fly the Agricium to Kestrel III")
     } else {
         (2, ARRIVE + 5.0, 2, "Land at Dustfall Outpost")
     };
     let details = (opens_stream || t - since < 1.0).then(|| ContractDetails {
-        contract_id: "demo_delivery".to_owned(),
-        title: "Medical supplies for Dustfall".to_owned(),
-        giver_name: "Harbor Logistics".to_owned(),
+        // One of the game's own, so that the MISSIONS page has something to say of it.
+        contract_id: "6071e7e0-2413-45d4-bc66-43e871ab7376".to_owned(),
+        title: "Lrg. Purchase Order: Ship Mined Ore".to_owned(),
+        giver_name: "Shubin Interstellar".to_owned(),
         current_objective: Some(ContractObjective {
             text: objective.to_owned(),
         }),
@@ -278,8 +279,27 @@ pub fn stash(now: i64) -> Stash {
     for blueprint in ["Helix I Mining Laser", "NDB-30 Repeater", "OptiMax"] {
         stash.toggle_hunt(blueprint);
     }
-    let received = ["NDB-30 Repeater", "OptiMax", "Sabir"].map(str::to_owned);
-    stash.hear("DEMO", &received, &[]);
+    let received = [
+        "NDB-30 Repeater",
+        "OptiMax",
+        "Sabir",
+        "Arclight Pistol",
+        "Venture Arms",
+        "Venture Legs",
+        "Hofstede-S1 Mining Laser",
+        "Impact I Mining Laser",
+        "Arbor MH1 Mining Laser",
+        "Umbra",
+        "Veil",
+        "Havoc Scattergun",
+        "M3A Cannon",
+        "M4A Cannon",
+        "Karna Rifle",
+        "Gallant Rifle",
+        "Lynx Core",
+        "Lynx Arms",
+    ];
+    stash.hear("DEMO", &received.map(str::to_owned), &[]);
     for (material, amount) in [
         ("Iron", 0.36),
         ("Copper", 0.21),

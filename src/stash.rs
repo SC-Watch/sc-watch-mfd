@@ -113,6 +113,10 @@ pub struct Stash {
     heads: BTreeMap<String, Vec<Head>>,
     /// Read the scan number by itself.
     auto_off: bool,
+    /// The player's rank with those who give missions, as they set it.
+    ranks: BTreeMap<String, String>,
+    /// List the missions that give no blueprint too.
+    other_missions: bool,
 }
 
 const FORMAT: u64 = 1;
@@ -216,6 +220,8 @@ impl Stash {
             "miner": self.miner,
             "lasers": heads,
             "auto_read": !self.auto_off,
+            "ranks": self.ranks,
+            "other_missions": self.other_missions,
         })
     }
 
@@ -257,7 +263,7 @@ impl Stash {
                 .map(|(channel, v)| {
                     let files = v.get("files").and_then(Value::as_object).into_iter().flatten();
                     let received = Received {
-                        names: texts(v.get("names")).into_iter().collect(),
+                        names: texts(v.get("names")).iter().map(|n| same(n)).collect(),
                         files: files
                             .filter_map(|(k, v)| Some((k.clone(), v.as_u64()?)))
                             .collect(),
@@ -290,6 +296,10 @@ impl Stash {
                 })
                 .collect(),
             auto_off: value.get("auto_read").and_then(Value::as_bool) == Some(false),
+            ranks: each("ranks")
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect(),
+            other_missions: value.get("other_missions").and_then(Value::as_bool) == Some(true),
             ..Self::default()
         })
     }
@@ -302,6 +312,30 @@ impl Stash {
 
     pub fn toggle_target(&mut self, ore: &str) {
         toggle(&mut self.targets, ore);
+        self.changed = true;
+    }
+
+    // Missions.
+
+    /// The rank that the player says they have with a giver.
+    pub fn rank(&self, giver: &str) -> Option<&str> {
+        self.ranks.get(giver).map(String::as_str)
+    }
+
+    pub fn set_rank(&mut self, giver: &str, rank: Option<&str>) {
+        match rank {
+            Some(rank) => self.ranks.insert(giver.to_owned(), rank.to_owned()),
+            None => self.ranks.remove(giver),
+        };
+        self.changed = true;
+    }
+
+    pub fn other_missions(&self) -> bool {
+        self.other_missions
+    }
+
+    pub fn set_other_missions(&mut self, on: bool) {
+        self.other_missions = on;
         self.changed = true;
     }
 
@@ -331,9 +365,7 @@ impl Stash {
             return Some(Known::Start);
         }
         let names = &self.received.get(&self.channel)?.names;
-        names
-            .contains(&blueprint.name.to_lowercase())
-            .then_some(Known::Log)
+        names.contains(&same(&blueprint.name)).then_some(Known::Log)
     }
 
     /// The player says that they have it, or not.
@@ -357,7 +389,7 @@ impl Stash {
             return;
         }
         let received = self.received.entry(channel.to_owned()).or_default();
-        received.names.extend(names.iter().map(|n| n.to_lowercase()));
+        received.names.extend(names.iter().map(|n| same(n)));
         received.files.extend(files.iter().cloned());
         self.changed = true;
     }
@@ -515,6 +547,12 @@ impl Stash {
     }
 }
 
+/// A blueprint's name as it is compared. The game has a few with odd spaces in them.
+fn same(name: &str) -> String {
+    let words: Vec<_> = name.split_whitespace().collect();
+    words.join(" ").to_lowercase()
+}
+
 fn toggle(list: &mut Vec<String>, name: &str) {
     match list.iter().position(|n| n == name) {
         Some(i) => {
@@ -562,6 +600,10 @@ mod tests {
         heads[2].out = true;
         stash.set_heads(mole, heads.clone());
         stash.set_auto_read(false);
+        stash.set_rank("Eckhart Security", Some("Contractor"));
+        stash.set_rank("Foxwell Enforcement", Some("Contractor"));
+        stash.set_rank("Foxwell Enforcement", None);
+        stash.set_other_missions(true);
         stash.save();
         assert_eq!(stash.problem, None);
 
@@ -571,7 +613,9 @@ mod tests {
         assert_eq!(again.heads(mole), heads);
         assert_eq!(again.miner(&facts).map(|m| m.name.as_str()), Some("MOLE"));
         assert!(again.is_target("Quantainium") && again.is_hunted("OptiMax"));
-        assert!(!again.auto_read());
+        assert!(!again.auto_read() && again.other_missions());
+        assert_eq!(again.rank("Eckhart Security"), Some("Contractor"));
+        assert_eq!(again.rank("Foxwell Enforcement"), None);
         assert_eq!(again.received()["LIVE"].files["a.log"], 9);
         // Only what changes is written.
         std::fs::remove_file(&file).expect("there");
@@ -608,6 +652,12 @@ mod tests {
         assert_eq!(stash.has(sabir), None, "after a wipe, say");
         stash.tell(sabir, true);
         assert_eq!(stash.has(sabir), Some(Known::Log));
+        // However it writes the space.
+        stash.hear("LIVE", &["Lynx Legs".to_owned()], &[]);
+        assert_eq!(
+            stash.has(facts.blueprint("Lynx\u{a0}Legs").expect("known")),
+            Some(Known::Log)
+        );
         // Another channel has blueprints of its own.
         stash.hear("PTU", &[], &[]);
         assert_eq!(stash.has(sabir), None);

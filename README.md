@@ -16,7 +16,7 @@ Industries or Cloud Imperium Games.**
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Eight pages, picked by the soft keys along the top, keys **1**–**8**, or the **<** and **>** keys
+- Nine pages, picked by the soft keys along the top, keys **1**–**9**, or the **<** and **>** keys
   along the foot (or the arrow keys):
 
   | Key | Page | Shows | Buttons |
@@ -26,6 +26,7 @@ Industries or Cloud Imperium Games.**
   | PLT | On foot | Your body with its injuries, the gear you carry, health, heart rate, oxygen, body temperature, hydration, nutrition, the air around you, zone, crime stat, balance, tracked contract: see [the on-foot page](#the-on-foot-page) | On foot, and the emote wheel |
   | MINING | Mining | What a rock is from its scan number and what is in it, whether your laser breaks it and which gadget would help, the ores you are after, your hold and the refinery: see [the mining page](#the-mining-page) | Mining |
   | BLUEPRINTS | Blueprints | Every blueprint, the missions that give it, what it is made of, which you have, and a hunt list that says what to do next: see [the blueprints page](#the-blueprints-page) | |
+  | MISSIONS | Missions | The blueprints a mission can give and which of them you have, for the contract you track or any other, with the rank it takes and what it wants: see [the missions page](#the-missions-page) | |
   | SHOPS | Shops | Which shops sell an item and for how much, from the [Universal Item Finder](https://finder.cstone.space) of Cornerstone: see [the shops page](#the-shops-page) | |
   | SYS | System | Two tabs. STATUS: game state, shard, connection, and on KDE Plasma [a switch that keeps the game in focus](#keep-the-game-in-focus-kde-plasma). PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
   | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
@@ -226,8 +227,9 @@ real rocks: if it is wrong for yours, please say so in
 
 - **ALL BLUEPRINTS**: 1,698 of them, by kind or by name. Each shows the missions that give it, for whom
   and where, with how many others the same mission can give; the materials it takes with the scan number
-  of each ore; how long crafting takes; and what better ore does for it. SHOPS on a blueprint shows
-  [who sells the finished thing](#the-shops-page).
+  of each ore; how long crafting takes; and what better ore does for it. Touch a mission to see
+  [all it can give](#the-missions-page). SHOPS on a blueprint shows [who sells the finished
+  thing](#the-shops-page).
 - **SHIP PARTS** has a second row of keys, as those come in grades: the type (shield, cooler, power
   plant, quantum drive, radar), the grades you want (A to D, as many as you like), the size, and the
   order: best grade first, by size, or by name. The grade is beside each name, and the class (military,
@@ -242,6 +244,28 @@ real rocks: if it is wrong for yours, please say so in
 
 This was built from other tools' descriptions of the log, and not tried on a log of the live game
 yet. The SYS page's GAME LOG line says how many blueprints it has found.
+
+## The missions page
+
+Many missions give a blueprint out of one or more pools. This page shows what is in them: green for the
+blueprints you have, amber for those you hunt, plain for the rest, with how many are still missing. Touch a
+blueprint to go to its page, or its star to hunt it.
+
+- **MY MISSION** is the contract you track in the mobiGlas: what to do now, the time left, what it wants, and
+  its blueprints. TRACKED CONTRACT on PLT leads here. If it wants ore, one touch puts that in your targets on
+  MINING.
+- **FOR MY HUNT** lists the missions that give what you hunt, those that give the most of it first.
+- **ALL MISSIONS** has who gives missions on the left, with how many of their blueprints you have. Touch one
+  for their missions by rank, those with the most you miss first. Touch the rank you have, and the higher
+  ones go grey. The game doesn't tell apps your rank, so the page only knows what you touched.
+- **THOSE WITHOUT BLUEPRINTS** adds the other 1,204 missions to the 353 that give blueprints.
+- **SEARCH** finds a mission by its name, who gives it, what it wants, or what it gives.
+- Come from a blueprint, and the first key leads back to it.
+
+**What the page can't know:** the pay of the missions that give blueprints, as the game works that out when it
+offers them; the chance of getting one you don't have; and whether a mission is offered right now: the
+list is what is in the game's files. The same mission can give other blueprints in another system or for another
+order; then there is a key for each. The game sends apps only the contract you track, not the others you took.
 
 ## The shops page
 
@@ -268,7 +292,7 @@ The tables of rocks, lasers, gadgets, blueprints and missions are in `game-data.
 program. They are made with [`scripts/game-data.py`](scripts/game-data.py) from
 [StarCitizenWiki/scunpacked-data](https://github.com/StarCitizenWiki/scunpacked-data), data that
 players extract from the game's files, version 5.0.0 (build 13486822). The game changes them with its
-releases, so after a patch some are out of date until the MFD has new ones. MINING and BLUEPRINTS say so
+releases, so after a patch some are out of date until the MFD has new ones. MINING, BLUEPRINTS and MISSIONS say so
 when the file is missing; everything else works without it. The shops and prices on SHOPS aren't in it.
 
 ## The CFG page
@@ -280,7 +304,8 @@ the same order. Press anywhere on a row to change that setting; the rows are siz
   limiter, headlights, light amplification.
 - **GUNNERY**: gimbals locked, precision lines, lag pips, fade pips, individual pips, magnify
   symbology, staggered firing.
-- **HUD**: advanced HUD in SCM and in NAV, each only while the ship is in that master mode.
+- **HUD**: advanced HUD in SCM and in NAV, each only while the ship is in that master mode. Both are one
+  control on the wheel of the SHIP page too, under WEAPONS.
 
 They work like the buttons: one press, one action, and the switch moves when the ship's setting has
 really changed, also when you change it in the ship. AUTO never opens this page.
@@ -300,7 +325,7 @@ shows while there is no link.
   and the game keeps the keyboard. Your other rules stay as they are.
 - **Off**, it takes the rule out again. Do that before you delete the MFD, or delete the rule in
   System Settings > Window Management > Window Rules.
-- While it is on, the MFD's own keys (**1**–**8**, **A** and so on) do nothing, as the game gets them.
+- While it is on, the MFD's own keys (**1**–**9**, **A** and so on) do nothing, as the game gets them.
   The passphrase box still takes your typing.
 - Use Plasma's **Wayland** session. In an X11 session, or with the MFD made to run through X11, a tap
   reaches the game as a mouse click whenever the game holds the mouse, and no window rule changes that.
@@ -339,9 +364,9 @@ desktops or Windows yet: click the game after you tap the MFD.
   treatment and your death, and those of blueprints you received; it passes over every other line, and
   lines about other players. For blueprints it also reads the older logs in `logbackups`, each once.
   It never changes, copies or sends a log. Start it with `--no-game-log` and it opens none.
-- It keeps what you set on the MINING and BLUEPRINTS pages in one file, `player.json` in
+- It keeps what you set on the MINING, BLUEPRINTS and MISSIONS pages in one file, `player.json` in
   `~/.local/share/sc-watch-mfd` (Windows: `%APPDATA%\sc-watch-mfd`): your lasers, targets, hold,
-  refinery jobs and hunts, the names of the blueprints you have, and which logs it has read. Delete it to
+  refinery jobs, hunts and ranks, the names of the blueprints you have, and which logs it has read. Delete it to
   start afresh.
 - What cstone said is kept beside it in `shops-list.json` (the items) and `shops.json` (the last 40 items
   you looked at, with their shops, and the last 8 names), so that it isn't asked again the same day.

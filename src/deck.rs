@@ -316,7 +316,9 @@ pub fn of(page: Page, situation: Situation) -> Option<&'static Deck> {
         Page::Nav => &NAVIGATION,
         Page::Pilot => &ON_FOOT,
         Page::Mining => &AT_THE_ROCK,
-        Page::Blueprints | Page::Shops | Page::System | Page::Performance | Page::Config => return None,
+        Page::Blueprints | Page::Missions | Page::Shops | Page::System | Page::Performance | Page::Config => {
+            return None;
+        }
     })
 }
 

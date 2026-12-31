@@ -1,4 +1,4 @@
-//! What the MINING and BLUEPRINTS pages are built of: keys for a finger that work on the MFD
+//! What the MINING, BLUEPRINTS and MISSIONS pages are built of: keys for a finger that work on the MFD
 //! itself and send the game nothing, a number pad, letters to search with, and a few small signs.
 
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use eframe::egui::{
 use crate::theme::{
     AMBER, BRIGHT, CYAN, DIM, FAINT, LINE, MUTED, OFF, ON, ON_TRACK, ROUND, ROW, STRIP, TEAL, mono, sans,
 };
-use crate::tiles::thousands;
+use crate::tiles::{heading, thousands};
 use crate::widgets::{fitted, shrunk, spaced};
 
 /// The fill of something the player is after.
@@ -568,6 +568,39 @@ pub fn letters(ui: &Ui, rect: Rect, text: &mut String) -> bool {
         changed = true;
     }
     changed
+}
+
+/// A place to type what to search for, with the letters under it. `hint` is there until something is typed,
+/// and `note` says what came of it.
+pub fn search(ui: &mut Ui, rect: Rect, text: &mut String, hint: &str, note: (&str, Color32)) -> Typed {
+    let mut came = Typed::Nothing;
+    let mut rest = heading(ui, rect, "SEARCH", Some(note));
+    let top = take(&mut rest, 48.0, 8.0);
+    let done = top.with_min_x(top.right() - 84.0);
+    let clear = done.translate(vec2(-90.0, 0.0));
+    let field = top.with_max_x(clear.left() - 6.0);
+    let painter = ui.painter_at(field);
+    card(&painter, field, ROW, CYAN);
+    let at = field.left_center() + vec2(12.0, 0.0);
+    let room = field.width() - 24.0;
+    if text.is_empty() {
+        put(&painter, at, Align2::LEFT_CENTER, hint, sans(15.0), DIM, room);
+    } else {
+        let lit = ui.ctx().input(|i| i.time).fract() < 0.5;
+        let text = format!("{text}{}", if lit { "_" } else { " " });
+        put(&painter, at, Align2::LEFT_CENTER, &text, sans(21.0), BRIGHT, room);
+    }
+    if key(ui, clear, "clear search", "CLEAR", "", Look::Plain) {
+        text.clear();
+        came = Typed::Changed;
+    }
+    if letters(ui, rest, text) {
+        came = Typed::Changed;
+    }
+    if key(ui, done, "done search", "DONE", "", Look::Chosen) {
+        came = Typed::Done;
+    }
+    came
 }
 
 /// A key that asks once more before it does something that can't be taken back.

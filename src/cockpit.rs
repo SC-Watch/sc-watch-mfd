@@ -1096,9 +1096,17 @@ fn travel(ui: &mut Ui, rect: Rect, frame: &TelemetryStreamResponse) {
         Some(name) => say("PLACE", name, BRIGHT),
         None => say("PLACE", "—", FAINT),
     }
-    match place.map(|p| p.armistice_zone) {
-        Some(true) => say("ZONE", "ARMISTICE", ON),
-        Some(false) => say("ZONE", "OPEN", BRIGHT),
+    match place {
+        Some(place) => {
+            let law = place.jurisdiction.as_ref();
+            let law = law.map_or("NO LAW".to_owned(), |j| j.display_name.to_uppercase());
+            let (zone, colour) = if place.armistice_zone {
+                ("ARMISTICE", ON)
+            } else {
+                ("OPEN", BRIGHT)
+            };
+            say("ZONE", &format!("{zone} · {law}"), colour);
+        }
         None => say("ZONE", "—", FAINT),
     }
     match reading(frame, "atmo_density") {

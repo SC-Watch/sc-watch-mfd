@@ -1,6 +1,7 @@
 //! The MFD's pages: their names and order, and the plain ones: NAV and SYS. The SHIP page is in
 //! [`crate::cockpit`], PLT in [`crate::foot`], MINING in [`crate::mining`], BLUEPRINTS in
-//! [`crate::blueprints`], SHOPS in [`crate::shops`], CFG in [`crate::config`], and the buttons under them in [`crate::deck`].
+//! [`crate::blueprints`], MISSIONS in [`crate::missions`], SHOPS in [`crate::shops`], CFG in
+//! [`crate::config`], and the buttons under them in [`crate::deck`].
 
 use eframe::egui::Ui;
 use sc_telemetry_client::TrackedContract;
@@ -18,6 +19,7 @@ pub enum Page {
     Pilot,
     Mining,
     Blueprints,
+    Missions,
     Shops,
     System,
     /// The second tab of SYS.
@@ -28,12 +30,13 @@ pub enum Page {
 
 impl Page {
     /// Those with a key of their own.
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 9] = [
         Page::Ship,
         Page::Nav,
         Page::Pilot,
         Page::Mining,
         Page::Blueprints,
+        Page::Missions,
         Page::Shops,
         Page::System,
         Page::Config,
@@ -47,6 +50,7 @@ impl Page {
             Page::Pilot => "PLT",
             Page::Mining => "MINING",
             Page::Blueprints => "BLUEPRINTS",
+            Page::Missions => "MISSIONS",
             Page::Shops => "SHOPS",
             Page::System | Page::Performance => "SYS",
             Page::Config => "CFG",
@@ -61,6 +65,7 @@ impl Page {
             Page::Pilot => "ON FOOT",
             Page::Mining => "MINING",
             Page::Blueprints => "BLUEPRINTS",
+            Page::Missions => "MISSIONS",
             Page::Shops => "SHOPS",
             Page::System => "SYSTEM",
             Page::Performance => "PERFORMANCE",
@@ -70,7 +75,10 @@ impl Page {
 
     /// Whether the MFD has things of its own to show there, with the game or without.
     pub fn is_of_the_mfd(self) -> bool {
-        matches!(self, Page::Mining | Page::Blueprints | Page::Shops)
+        matches!(
+            self,
+            Page::Mining | Page::Blueprints | Page::Missions | Page::Shops
+        )
     }
 
     /// The page `step` places along, round the end.
@@ -118,7 +126,13 @@ pub fn draw(ui: &mut Ui, page: Page, view: &View<'_>) {
         Page::System => system(ui, view.frame, view.link),
         Page::Performance => perf::page(ui, view.frame, view.perf),
         // The app draws these: they take presses.
-        Page::Ship | Page::Pilot | Page::Mining | Page::Blueprints | Page::Shops | Page::Config => {}
+        Page::Ship
+        | Page::Pilot
+        | Page::Mining
+        | Page::Blueprints
+        | Page::Missions
+        | Page::Shops
+        | Page::Config => {}
     }
 }
 
