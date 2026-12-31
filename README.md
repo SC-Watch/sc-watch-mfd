@@ -16,20 +16,18 @@ Industries or Cloud Imperium Games.**
 
 - Connects to the telemetry service that Star Citizen 5.0 and later runs on your computer
   (`127.0.0.1:2942`) and shows each frame as it arrives (20 times a second by default).
-- Nine pages, picked by the soft keys along the top, keys **1**–**9**, or the **<** and **>** keys
+- Seven pages, picked by the soft keys along the top, keys **1**–**7**, or the **<** and **>** keys
   along the foot (or the arrow keys):
 
   | Key | Page | Shows | Buttons |
   |---|---|---|---|
   | SHIP | Ship | The whole ship on one screen: speed, height, fuel, shields, hull, power, weapons, travel: see [the ship page](#the-ship-page) | For what you are doing, and a wheel with all the ship's controls |
-  | NAV | Navigation | Where you are, quantum travel (state, destination, time and distance left, spool, fuel), tracked contract | Quantum travel |
   | PLT | On foot | Your body with its injuries, the gear you carry, health, heart rate, oxygen, body temperature, hydration, nutrition, the air around you, zone, crime stat, balance, tracked contract: see [the on-foot page](#the-on-foot-page) | On foot, and the emote wheel |
   | MINING | Mining | What a rock is from its scan number and what is in it, whether your laser breaks it and which gadget would help, the ores you are after, your hold and the refinery: see [the mining page](#the-mining-page) | Mining |
   | BLUEPRINTS | Blueprints | Every blueprint, the missions that give it, what it is made of, which you have, and a hunt list that says what to do next: see [the blueprints page](#the-blueprints-page) | |
   | MISSIONS | Missions | The blueprints a mission can give and which of them you have, for the contract you track or any other, with the rank it takes and what it wants: see [the missions page](#the-missions-page) | |
   | SHOPS | Shops | Which shops sell an item and for how much, from the [Universal Item Finder](https://finder.cstone.space) of Cornerstone: see [the shops page](#the-shops-page) | |
   | SYS | System | Two tabs. STATUS: game state, shard, connection, and on KDE Plasma [a switch that keeps the game in focus](#keep-the-game-in-focus-kde-plasma). PERFORMANCE, with Game Telemetry Debug Info on: frame rate and two minutes of it, client and server; main thread, render thread and GPU times and which is slowest; video memory used and budget; ping and its history, packet loss, data in and out; server frame times and hitches; shard and universe time | |
-  | CFG | Configuration | The settings of the game's own CONFIGURATION screen that the game lets apps change | A switch for each: see below |
 
 - In a vehicle, the ship's ten warning lights are along the foot of every page, with what is wrong
   in words. When the game warns of a missile, the whole screen turns red: see
@@ -75,6 +73,19 @@ the inner ring, then a control in the outer one: flight, assists, power, weapons
 modes and scan, plus mining or salvage while you do that. It opens at the group that goes with what
 you are doing, and stays open until you press CLOSE or ALL CONTROLS again.
 
+The settings of the game's own CONFIGURATION screen are on the wheel too, all that the game lets apps
+change:
+
+- **FLIGHT**: coupled, cruise, speed limiter.
+- **ASSISTS**: gravity compensation, G-safe, ESP, proximity assist.
+- **WEAPONS**: gimbal lock, staggered fire, lag or lead pips, single pips, pip fade, precision lines, big UI
+  (magnified symbology), and the advanced HUD, which the ship keeps apart for SCM and for NAV: the button is for
+  the mode you are in.
+- **CABIN**: lights, light amplification.
+
+The game offers apps no action for auto slowdown, boost disables G-safe, spacebrake enables boost,
+MFD casts and advanced HUD labels.
+
 - **A button shows the ship's state**, not what you pressed: UP, DOWN or MOVING for the gear, OPEN
   or CLOSED for the doors, ON or OFF for the rest. It changes when the telemetry says the ship has.
   Buttons with no state under the name are ones the game sends nothing about.
@@ -111,7 +122,7 @@ SHIP shows the ship you are in on one screen, and has something for every seat:
 - **Power**: a switch each for all power, engines, weapons and shields. Press anywhere on a card. In
   flight, switching off takes a hold. Below are dots for the smaller systems, which apps can't switch.
 - **Weapons** and whether each is ready, and **travel**: the quantum drive, where you are or where you
-  are going, and the air outside.
+  are going, whose space it is and whether it is an armistice zone, and the air outside.
 
 There are no keys for the power levels or for launching decoys and noise: the game doesn't offer apps
 those.
@@ -295,24 +306,6 @@ players extract from the game's files, version 5.0.0 (build 13486822). The game 
 releases, so after a patch some are out of date until the MFD has new ones. MINING, BLUEPRINTS and MISSIONS say so
 when the file is missing; everything else works without it. The shops and prices on SHOPS aren't in it.
 
-## The CFG page
-
-It has the FLIGHT, GUNNERY and HUD tabs of the game's CONFIGURATION screen, with the same names in
-the same order. Press anywhere on a row to change that setting; the rows are sized for a finger.
-
-- **FLIGHT**: coupled mode, cruise mode, gravity compensation, G-safe, ESP, proximity assist, speed
-  limiter, headlights, light amplification.
-- **GUNNERY**: gimbals locked, precision lines, lag pips, fade pips, individual pips, magnify
-  symbology, staggered firing.
-- **HUD**: advanced HUD in SCM and in NAV, each only while the ship is in that master mode. Both are one
-  control on the wheel of the SHIP page too, under WEAPONS.
-
-They work like the buttons: one press, one action, and the switch moves when the ship's setting has
-really changed, also when you change it in the ship. AUTO never opens this page.
-
-The game offers apps no action for auto slowdown, boost disables G-safe, spacebrake enables boost,
-MFD casts and advanced HUD labels, so those are not on the page.
-
 ## Keep the game in focus (KDE Plasma)
 
 A tap on any window gives that window the keyboard, so after a tap on the MFD the game stops hearing
@@ -325,7 +318,7 @@ shows while there is no link.
   and the game keeps the keyboard. Your other rules stay as they are.
 - **Off**, it takes the rule out again. Do that before you delete the MFD, or delete the rule in
   System Settings > Window Management > Window Rules.
-- While it is on, the MFD's own keys (**1**–**9**, **A** and so on) do nothing, as the game gets them.
+- While it is on, the MFD's own keys (**1**–**7**, **A** and so on) do nothing, as the game gets them.
   The passphrase box still takes your typing.
 - Use Plasma's **Wayland** session. In an X11 session, or with the MFD made to run through X11, a tap
   reaches the game as a mouse click whenever the game holds the mouse, and no window rule changes that.

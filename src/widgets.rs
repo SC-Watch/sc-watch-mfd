@@ -454,11 +454,6 @@ pub fn footnote(ui: &mut Ui, height: f32, text: &str, colour: Color32) {
     );
 }
 
-/// A plain line of text in a given colour, in the monospace body size.
-pub fn line(ui: &mut Ui, text: impl Into<String>, colour: Color32) {
-    ui.label(RichText::new(text.into()).color(colour).font(mono(theme::BODY)));
-}
-
 /// A key and its value on one line; a long value wraps under itself.
 pub fn pair(ui: &mut Ui, key: &str, value: &str, colour: Color32) {
     ui.horizontal_top(|ui| {

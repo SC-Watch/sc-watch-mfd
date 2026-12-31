@@ -237,11 +237,6 @@ static SCANNING: Deck = ship(
     &[SCAN, FOCUS_LESS, FOCUS_MORE, PING, FLIGHT_MODE, LIGHTS],
 );
 static CREW: Deck = ship("ON BOARD", &[DOORS, LOCKS, PING, EXIT_SEAT, GEAR, LIGHTS]);
-static NAVIGATION: Deck = Deck {
-    title: "NAVIGATION",
-    controls: &[SCM, NAV, QUANTUM_MODE, JUMP, STARMAP],
-    wheel: None,
-};
 /// Under the MINING page, in every seat and on foot: what can't be used there is dark.
 static AT_THE_ROCK: Deck = Deck {
     title: "MINING",
@@ -270,7 +265,7 @@ static ON_FOOT: Deck = Deck {
 };
 
 #[cfg(test)]
-pub static DECKS: [&Deck; 13] = [
+pub static DECKS: [&Deck; 12] = [
     &GROUND,
     &LANDING,
     &FLIGHT,
@@ -281,7 +276,6 @@ pub static DECKS: [&Deck; 13] = [
     &SALVAGE,
     &SCANNING,
     &CREW,
-    &NAVIGATION,
     &AT_THE_ROCK,
     &ON_FOOT,
 ];
@@ -313,12 +307,9 @@ pub fn of(page: Page, situation: Situation) -> Option<&'static Deck> {
             Situation::Scanning => &SCANNING,
             Situation::Crew => &CREW,
         },
-        Page::Nav => &NAVIGATION,
         Page::Pilot => &ON_FOOT,
         Page::Mining => &AT_THE_ROCK,
-        Page::Blueprints | Page::Missions | Page::Shops | Page::System | Page::Performance | Page::Config => {
-            return None;
-        }
+        Page::Blueprints | Page::Missions | Page::Shops | Page::System | Page::Performance => return None,
     })
 }
 

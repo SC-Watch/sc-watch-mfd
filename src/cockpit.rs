@@ -1058,11 +1058,15 @@ fn travel(ui: &mut Ui, rect: Rect, frame: &TelemetryStreamResponse) {
     say("DRIVE", state, colour);
     let text = |id| reading(frame, id).map(|r| r.text);
     let now = quantum(frame);
-    if matches!(
+    // The game may name a destination before the drive aligns.
+    let to = text("qt_dest")
+        .map(|t| t.to_uppercase())
+        .filter(|t| !t.is_empty());
+    let going = matches!(
         now,
         Some(QuantumTravelState::Aligning | QuantumTravelState::Traveling)
-    ) {
-        let to = text("qt_dest").map(|t| t.to_uppercase());
+    );
+    if going || to.is_some() {
         say("TO", to.as_deref().unwrap_or("—"), BRIGHT);
     }
     if now == Some(QuantumTravelState::Traveling) {

@@ -128,12 +128,13 @@ impl Wheel {
         self.laid = Some((groups.len(), moved));
         let touch = ui.ctx().input(|i| i.pointer.interact_pos());
         let spot = touch.and_then(|t| self.spot(groups, centre, radius, t));
-        if response.is_pointer_button_down_on() {
+        // A quick tap can come down and lift between two frames: then it is a click already.
+        if response.is_pointer_button_down_on() || response.clicked() {
             if ui.ctx().input(|i| i.pointer.any_pressed()) {
                 let settled = now.saturating_duration_since(moved) >= SETTLES;
                 self.down = spot.filter(|_| settled);
             }
-        } else if !response.clicked() {
+        } else {
             self.down = None;
         }
         let hovered = spot.filter(|_| response.hovered() || response.is_pointer_button_down_on());
@@ -495,6 +496,19 @@ mod tests {
         assert!(screen.wheel.open, "stays for the next one");
         assert_eq!(screen.tap(RECT.center()), None);
         assert!(!screen.wheel.open);
+    }
+
+    #[test]
+    fn a_tap_between_two_frames_counts() {
+        let mut screen = emotes();
+        let quick = |place| [finger(place, true), finger(place, false)].concat();
+        let count = emotes::GROUPS.len();
+        assert_eq!(screen.after(50, quick(on(INNER, 1, count))), None);
+        assert_eq!(screen.wheel.group, emotes::GROUPS[1].name);
+        let controls = emotes::GROUPS[1].controls;
+        let sent = screen.after(50, quick(on(OUTER, 0, controls.len())));
+        assert_eq!(sent, Some(controls[0].on));
+        assert_eq!(screen.after(50, Vec::new()), None, "once");
     }
 
     #[test]

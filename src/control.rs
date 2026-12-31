@@ -1,7 +1,6 @@
 //! What the player can press: a [`Control`] pairs what the telemetry says of one thing on the
-//! ship with the game's own actions for it. The buttons under the pages ([`crate::deck`]), what is
-//! on the wheels ([`crate::wheel`]) and the switches of the CFG page ([`crate::config`]) are all
-//! controls.
+//! ship with the game's own actions for it. The buttons under the pages ([`crate::deck`]) and what is
+//! on the wheels ([`crate::wheel`]) are all controls.
 //!
 //! CIG's terms: "Send only documented commands that the player deliberately initiates", and a
 //! display's update "must never trigger a gameplay action". So a [`Press`] is made only where the
@@ -181,8 +180,6 @@ pub struct Control {
     /// What to call on and off.
     pub words: (&'static str, &'static str),
     hold: Hold,
-    /// The master mode the ship must be in for the action to reach this.
-    mode: Option<VehicleMasterMode>,
 }
 
 impl Control {
@@ -196,7 +193,6 @@ impl Control {
             switch: true,
             words: ("ON", "OFF"),
             hold: Hold::Never,
-            mode: None,
         }
     }
 
@@ -210,7 +206,6 @@ impl Control {
             switch: false,
             words: ("ACTIVE", ""),
             hold: Hold::Never,
-            mode: None,
         }
     }
 
@@ -227,11 +222,6 @@ impl Control {
 
     pub const fn hold(mut self, hold: Hold) -> Self {
         self.hold = hold;
-        self
-    }
-
-    pub const fn only_in(mut self, mode: VehicleMasterMode) -> Self {
-        self.mode = Some(mode);
         self
     }
 
@@ -280,20 +270,7 @@ impl Game<'_> {
         if !(self.offers(control.on) && self.offers(control.off)) {
             return Row::Locked(on, "NOT OFFERED");
         }
-        let mode = ship(self.frame)
-            .and_then(|s| s.master_mode.as_ref())
-            .and_then(|m| VehicleMasterMode::try_from(m.mode).ok());
-        match control.mode {
-            Some(needs) if mode != Some(needs) => Row::Locked(
-                on,
-                if needs == VehicleMasterMode::Scm {
-                    "IN SCM ONLY"
-                } else {
-                    "IN NAV ONLY"
-                },
-            ),
-            _ => Row::Ready(on),
-        }
+        Row::Ready(on)
     }
 
     /// Whether this press takes holding down now.
@@ -447,22 +424,18 @@ impl Desk {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::{config, controls, deck, demo, emotes};
+    use crate::{controls, deck, demo, emotes};
     use std::sync::mpsc::channel;
 
-    /// Every control of the MFD, with those of the CFG page.
+    /// Every control of the MFD.
     pub fn all() -> impl Iterator<Item = &'static Control> {
-        config::Tab::ALL
-            .into_iter()
-            .flat_map(config::Tab::controls)
-            .chain(deck::DECKS.iter().flat_map(|d| d.controls))
-            .chain(
-                controls::GROUPS
-                    .iter()
-                    .chain([&controls::MINING, &controls::SALVAGE])
-                    .chain(&emotes::GROUPS)
-                    .flat_map(|g| g.controls),
-            )
+        deck::DECKS.iter().flat_map(|d| d.controls).chain(
+            controls::GROUPS
+                .iter()
+                .chain([&controls::MINING, &controls::SALVAGE])
+                .chain(&emotes::GROUPS)
+                .flat_map(|g| g.controls),
+        )
     }
 
     pub fn named(name: &str) -> &'static Control {
@@ -527,25 +500,23 @@ pub mod tests {
         let actions = offered();
         // The demo's ship does not transform.
         for control in all().filter(|c| c.switch && c.reads != Reads::Transform) {
-            let mut frame = if control.mode == Some(VehicleMasterMode::Navigation) {
-                nav.clone()
-            } else {
-                flying_frame()
-            };
-            for _ in 0..2 {
-                let row = Game {
-                    frame: &frame,
-                    actions: &actions,
-                    stale: false,
+            // Both ways, in either master mode: some have a state for each.
+            for mut frame in [flying_frame(), nav.clone()] {
+                for _ in 0..2 {
+                    let row = Game {
+                        frame: &frame,
+                        actions: &actions,
+                        stale: false,
+                    }
+                    .row(control);
+                    let Row::Ready(Some(on)) = row else {
+                        panic!("{} is {row:?}", control.name)
+                    };
+                    let press = control.press(Some(on));
+                    demo::press(&mut frame, press.action());
+                    let shows = control.reads.read(&frame).and_then(Reading::on);
+                    assert_eq!(shows, Some(!on), "{}", control.name);
                 }
-                .row(control);
-                let Row::Ready(Some(on)) = row else {
-                    panic!("{} is {row:?}", control.name)
-                };
-                let press = control.press(Some(on));
-                demo::press(&mut frame, press.action());
-                let shows = control.reads.read(&frame).and_then(Reading::on);
-                assert_eq!(shows, Some(!on), "{}", control.name);
             }
         }
     }
@@ -558,13 +529,9 @@ pub mod tests {
             actions: &actions,
             stale: false,
         };
-        let coupled = named("ENABLE COUPLED MODE");
+        let coupled = named("COUPLED");
         assert_eq!(game.row(coupled), Row::Ready(Some(true)));
         assert_eq!(game.row(named("PING")), Row::Ready(None));
-        assert_eq!(
-            game.row(named("ADVANCED HUD - NAV")),
-            Row::Locked(Some(true), "IN NAV ONLY")
-        );
         assert_eq!(game.row(named("TRANSFORM")), Row::Locked(None, "NOT AVAILABLE"));
         game.stale = true;
         assert_eq!(game.row(coupled), Row::Locked(Some(true), "OLD DATA"));
@@ -606,7 +573,7 @@ pub mod tests {
     fn a_press_waits_for_the_telemetry_to_show_it() {
         let (mut frame, now) = (flying_frame(), Instant::now());
         let mut desk = Desk::default();
-        let press = named("ENABLE GRAVITY COMPENSATION").press(Some(true));
+        let press = named("GRAVITY COMP").press(Some(true));
         let (tell, told) = channel();
         desk.sent(press, told, now);
         assert!(desk.follow(Some(&frame), now).is_empty());
@@ -623,7 +590,7 @@ pub mod tests {
     fn a_press_that_does_nothing_is_told_and_not_repeated() {
         let (frame, now) = (flying_frame(), Instant::now());
         let mut desk = Desk::default();
-        let press = named("ENABLE GRAVITY COMPENSATION").press(Some(true));
+        let press = named("GRAVITY COMP").press(Some(true));
         let (tell, told) = channel();
         desk.sent(press, told, now);
         tell.send(Err("too soon.".to_owned())).expect("it listens");
@@ -644,6 +611,10 @@ pub mod tests {
 
     #[test]
     fn a_control_waits_under_all_its_names() {
+        static OTHER: Control = Control {
+            name: "ANOTHER NAME",
+            ..controls::COUPLED
+        };
         let (frame, actions, now) = (flying_frame(), offered(), Instant::now());
         let game = Game {
             frame: &frame,
@@ -653,10 +624,7 @@ pub mod tests {
         let mut desk = Desk::default();
         let (_tell, told) = channel();
         desk.sent(named("COUPLED").press(Some(true)), told, now);
-        assert_eq!(
-            desk.row(&game, named("ENABLE COUPLED MODE")),
-            Row::Waiting(Some(false))
-        );
+        assert_eq!(desk.row(&game, &OTHER), Row::Waiting(Some(false)));
         assert_eq!(desk.row(&game, named("CRUISE")), Row::Ready(Some(false)));
     }
 }

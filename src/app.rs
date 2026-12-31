@@ -4,8 +4,7 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Frame, Key, Layout, Margin, Rect, RichText, ScrollArea, Stroke, Ui,
-    UiBuilder,
+    self, Align, Color32, CornerRadius, Frame, Key, Layout, Margin, Rect, RichText, Stroke, Ui, UiBuilder,
 };
 
 use crate::perf::History;
@@ -16,7 +15,6 @@ use crate::alert;
 use crate::blueprints::{self, Ask, Blueprints};
 use crate::buttons::Hand;
 use crate::cockpit::Cockpit;
-use crate::config;
 use crate::control::{Desk, Game, ship};
 use crate::controls;
 use crate::cstone::{self, Finder};
@@ -77,7 +75,6 @@ pub struct App {
     keys: Keys,
     desk: Desk,
     hand: Hand,
-    tab: config::Tab,
     foot: Foot,
     cockpit: Cockpit,
     /// Reads the game's log. `None` in the demo, and when the player turned it off.
@@ -155,7 +152,6 @@ impl App {
             keys: Keys::default(),
             desk: Desk::default(),
             hand: Hand::default(),
-            tab: config::Tab::default(),
             foot: Foot::default(),
             cockpit: Cockpit::new(Hangar::new(settings.ship_models)),
             log,
@@ -232,8 +228,6 @@ impl App {
                 Key::Num5,
                 Key::Num6,
                 Key::Num7,
-                Key::Num8,
-                Key::Num9,
             ];
             for (key, page) in digits.into_iter().zip(Page::ALL) {
                 if i.key_pressed(key) {
@@ -393,7 +387,7 @@ impl App {
         let now = Instant::now();
         let doing = self.watch.now().unwrap_or(Situation::Menu);
         let deck = deck::of(self.page, doing);
-        if deck.is_some() || self.page == Page::Config {
+        if deck.is_some() {
             self.link.look_for_actions();
         }
         let actions = self.link.actions();
@@ -437,12 +431,10 @@ impl App {
         let link = self.link_lines(status, &log);
         let view = View {
             frame,
-            contract: contract.as_ref(),
             link: &link,
             perf: &self.perf,
         };
         ui.scope_builder(UiBuilder::new().max_rect(top), |ui| match self.page {
-            Page::Config => press = config::page(ui, &mut self.tab, &game, &self.desk, now),
             Page::Ship => {
                 let (desk, hand) = (&mut self.desk, &mut self.hand);
                 let pressed = self.cockpit.page(ui, doing, &game, desk, hand, now);
@@ -483,13 +475,6 @@ impl App {
             }
             // Drawn above.
             Page::Mining | Page::Blueprints | Page::Missions | Page::Shops => {}
-            Page::Nav => {
-                // What doesn't fit over the buttons in a small window scrolls.
-                ScrollArea::vertical()
-                    .id_salt("nav")
-                    .auto_shrink(false)
-                    .show(ui, |ui| pages::draw(ui, Page::Nav, &view));
-            }
         });
         self.hand.lift(ui.ctx());
         // The only place that sends anything to the game: a press by the player.

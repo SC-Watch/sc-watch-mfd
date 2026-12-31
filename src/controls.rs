@@ -184,6 +184,8 @@ pub const LAG: Control = Control::switch(
     "v_weapon_pip_set_lead",
 )
 .words("LAG", "LEAD");
+// Taken as `single`: a pip for each weapon, against the action's `combined_weapon_group`. The SDK's
+// comment on the field says the opposite, one pip for all; not yet checked in the game.
 pub const SINGLE_PIPS: Control = Control::switch(
     "SINGLE PIPS",
     Reads::Field("wpn_single_pip"),

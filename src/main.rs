@@ -11,7 +11,6 @@ mod blueprints;
 mod breaking;
 mod buttons;
 mod cockpit;
-mod config;
 mod contracts;
 mod control;
 mod controls;
@@ -215,9 +214,9 @@ mod tests {
 
     #[test]
     fn options_parse() {
-        let parsed = args(&["--demo-at", "100", "--page", "nav", "--game", "D:/StarCitizen"]).expect("valid");
+        let parsed = args(&["--demo-at", "100", "--page", "sys", "--game", "D:/StarCitizen"]).expect("valid");
         assert_eq!(parsed.settings.demo, Some(100.0));
-        assert_eq!(parsed.settings.page, Some(pages::Page::Nav));
+        assert_eq!(parsed.settings.page, Some(pages::Page::System));
         let parsed_page = args(&["--page", "blueprints"]).expect("valid").settings.page;
         assert_eq!(parsed_page, Some(pages::Page::Blueprints));
         assert_eq!(

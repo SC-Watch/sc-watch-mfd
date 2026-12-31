@@ -31,11 +31,6 @@ pub fn def(id: &str) -> &'static FieldDef {
     field(id).unwrap_or_else(|| panic!("the field catalog has no field `{id}`"))
 }
 
-/// The short label (8 characters at most) of a field.
-pub fn label(id: &str) -> &'static str {
-    def(id).label
-}
-
 pub fn reading(frame: &TelemetryStreamResponse, id: &str) -> Option<Reading> {
     let def = def(id);
     let value = def.read(frame)?;
