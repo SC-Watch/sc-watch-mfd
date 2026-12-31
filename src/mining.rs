@@ -109,10 +109,9 @@ pub struct Mining {
     sure: Sure,
     /// The vehicle last seen, so that each is only taken over once.
     class: String,
-    /// The seat last seen, and since when the player sits there, in Unix milliseconds.
-    sits: String,
+    /// Since when the player is in that vehicle, in Unix milliseconds.
     since: i64,
-    /// What the mining HUD named last at this seat, and what that came to.
+    /// What the mining HUD named last in it, and what that came to.
     gear: Option<(Gear, Reading)>,
     /// The player is on Nyx I, or was when the game last said where they are.
     on_nyx: bool,
@@ -161,17 +160,6 @@ impl Mining {
     /// `now` is in Unix milliseconds.
     pub fn board(&mut self, frame: &TelemetryStreamResponse, facts: &Facts, stash: &mut Stash, now: i64) {
         self.on_nyx = read::on_nyx(frame).unwrap_or(self.on_nyx);
-        let state = frame.actor.as_ref().and_then(|a| a.state.as_ref());
-        let sits = state.map_or("", |s| s.seat_name.as_str());
-        if sits != self.sits {
-            sits.clone_into(&mut self.sits);
-            (self.since, self.gear) = (now, None);
-            if let Some(miner) = miner_of(facts, &self.class)
-                && !sits.is_empty()
-            {
-                (self.seat, self.slot) = (seat_of(sits, miner), 0);
-            }
-        }
         if let Some(ship) = ship(frame)
             && ship.class_name != self.class
         {
@@ -179,7 +167,7 @@ impl Mining {
             (self.since, self.gear) = (now, None);
             if let Some(miner) = miner_of(facts, &self.class) {
                 stash.set_miner(&miner.name);
-                (self.seat, self.slot) = (seat_of(&self.sits, miner), 0);
+                (self.seat, self.slot) = (0, 0);
             }
         }
     }
@@ -202,11 +190,16 @@ impl Mining {
         miner_of(facts, &self.class).is_some()
     }
 
-    /// Takes over the laser and modules that the mining HUD names at the seat the player is in. What
-    /// it named before they sat down there is of another seat.
+    /// Whether it is of use to read which laser the mining HUD names.
+    pub fn wants_laser(&self, facts: &Facts, stash: &Stash) -> bool {
+        miner_of(facts, &self.class).is_some_and(|m| !stash.by_hand(m))
+    }
+
+    /// Takes over the laser and modules that the mining HUD names. What it named before the player
+    /// sat down here is of another vehicle.
     pub fn fit(&mut self, gear: &Gear, facts: &Facts, stash: &mut Stash) {
         let news = self.gear.as_ref().is_none_or(|(last, _)| last != gear);
-        if !news || gear.at < self.since || !stash.auto_read() {
+        if !news || gear.at < self.since || !stash.auto_read() || !self.wants_laser(facts, stash) {
             return;
         }
         let Some(miner) = miner_of(facts, &self.class) else {
@@ -214,7 +207,7 @@ impl Mining {
         };
         let reading = gear::reading(gear, facts, miner);
         if let Reading::Fitted(head) = &reading {
-            stash.see(miner, seat_of(&self.sits, miner), head.clone());
+            stash.see(miner, head.clone());
         }
         self.gear = Some((gear.clone(), reading));
     }
@@ -1648,7 +1641,9 @@ impl Mining {
 
     fn lasers(&mut self, ui: &mut Ui, rect: Rect, view: &View<'_>, stash: &mut Stash) {
         let facts = view.facts;
-        let mut rest = heading(ui, rect, "WHAT I MINE WITH", None);
+        let several = stash.miner(facts).is_some_and(|m| m.seats > 1);
+        let note = several.then_some(("BY HAND: THE GAME DOESN'T SAY WHICH TURRET YOU ARE IN", DIM));
+        let mut rest = heading(ui, rect, "WHAT I MINE WITH", note);
         let top = take(&mut rest, 42.0, 6.0);
         let done = top.with_min_x(top.right() - 90.0);
         if key(ui, done, "back", "DONE", "", Look::Chosen) {
@@ -1668,8 +1663,10 @@ impl Mining {
                 (self.seat, self.slot) = (0, 0);
             }
         }
-        let auto = take(&mut rest, 42.0, 6.0);
-        self.auto_or_manual(ui, auto, facts, &miner, stash);
+        if !several {
+            let auto = take(&mut rest, 42.0, 6.0);
+            self.auto_or_manual(ui, auto, facts, &miner, stash);
+        }
         let mut heads = stash.heads(&miner);
         self.seat = self.seat.min(heads.len().saturating_sub(1));
         if heads.len() > 1 {
@@ -1680,10 +1677,7 @@ impl Mining {
                 let seat = area.with_max_x(out.left() - 5.0);
                 let look = if i == self.seat { Look::Chosen } else { Look::Plain };
                 let label = format!("{} LASER", SEATS[i.min(2)].to_uppercase());
-                // Green: read off the HUD.
-                let colour = stash.seen(&miner, i).filter(|_| i != self.seat).map(|_| ON);
-                let fitted = fitted_text(facts, head);
-                if key_with(ui, seat, ("seat", i), &label, (&fitted, colour), look) {
+                if key(ui, seat, ("seat", i), &label, &fitted_text(facts, head), look) {
                     (self.seat, self.slot) = (i, 0);
                 }
                 let (word, look) = if head.out {
@@ -1852,7 +1846,7 @@ impl Mining {
                 "Until it is read again, what you see below counts.",
                 AMBER,
             )
-        } else if stash.seen(miner, self.seat).is_some() {
+        } else if stash.seen(miner).is_some() {
             (
                 "This laser was read off your mining HUD.".to_owned(),
                 "Touch another one and it goes to MANUAL.",
@@ -1860,12 +1854,8 @@ impl Mining {
             )
         } else if reading == Some(&Reading::Nameless) {
             (
-                "Your HUD names no laser at the seat you are in.".to_owned(),
-                if miner.seats > 1 {
-                    "It does in a turret. Until then, what you set here counts."
-                } else {
-                    "What you set here counts."
-                },
+                "Your mining HUD names no laser.".to_owned(),
+                "What you set here counts.",
                 AMBER,
             )
         } else if stash.auto_read() {
@@ -1891,18 +1881,6 @@ impl Mining {
 }
 
 const SEATS: [&str; 3] = ["left", "front", "right"];
-
-/// The laser that a seat of the vehicle fires, by the name the game gives the seat. One that names
-/// no side is the front one's.
-fn seat_of(name: &str, miner: &Miner) -> usize {
-    let name = name.to_ascii_lowercase();
-    match miner.seats {
-        3 if name.contains("left") => 0,
-        3 if name.contains("right") => 2,
-        3 => 1,
-        _ => 0,
-    }
-}
 
 /// The vehicle that a ship's class is one of: `ARGO_MOLE_Carbon` is a MOLE.
 fn miner_of<'a>(facts: &'a Facts, class: &str) -> Option<&'a Miner> {
@@ -2344,13 +2322,11 @@ mod tests {
         assert_eq!(mining.mass, Some(900.0));
     }
 
-    /// The game's frame with the player in a seat of a ship.
-    fn sitting(class: &str, seat: &str) -> TelemetryStreamResponse {
+    /// The game's frame with the player in a ship.
+    fn sitting(class: &str) -> TelemetryStreamResponse {
         let mut frame = demo::frame_at(80.0, 1);
         let ship = frame.vehicle.as_mut().and_then(|v| v.state.as_mut());
         class.clone_into(&mut ship.expect("a ship").class_name);
-        let state = frame.actor.as_mut().and_then(|a| a.state.as_mut());
-        seat.clone_into(&mut state.expect("on board").seat_name);
         frame
     }
 
@@ -2367,48 +2343,35 @@ mod tests {
     }
 
     #[test]
-    fn the_laser_the_hud_names_is_that_of_the_seat() {
+    fn the_laser_the_hud_names_is_that_of_the_ship() {
         let facts = facts();
         let (mut mining, mut stash) = page(Sheet::Rock);
-        let mole = facts.miner("MOLE").expect("known");
-        let lasers = |stash: &Stash| stash.heads(mole).into_iter().map(|h| h.laser).collect::<Vec<_>>();
-        mining.board(&sitting("ARGO_MOLE", "Pilot Seat"), &facts, &mut stash, 1000);
-        assert_eq!(stash.miner(&facts).map(|m| m.name.as_str()), Some("MOLE"));
-        // At the pilot's seat the HUD has none to name.
-        mining.fit(&named("", &[], 2000), &facts, &mut stash);
+        let [golem, mole] = ["GOLEM", "MOLE"].map(|m| facts.miner(m).expect("known"));
+        let pitman = |at| named("PITHAN", &["FOCUS III", "RIEGER-C3"], at);
+        mining.board(&sitting("DRAK_Golem"), &facts, &mut stash, 5000);
+        assert_eq!(stash.miner(&facts).map(|m| m.name.as_str()), Some("GOLEM"));
+        assert!(mining.wants_laser(&facts, &stash));
+        mining.fit(&pitman(4000), &facts, &mut stash);
+        assert_eq!(stash.seen(golem), None, "that was in another ship");
+        mining.fit(&named("", &[], 5500), &facts, &mut stash);
         assert_eq!(mining.gear.as_ref().map(|g| &g.1), Some(&Reading::Nameless));
-        assert_eq!(lasers(&stash), ["Arbor MH2"; 3]);
-
-        let helix = named("HELIX II", &["RIEGER-C3", "RIEGER-C3", "FOCUS III"], 4000);
-        mining.board(&sitting("ARGO_MOLE", "Left Turret"), &facts, &mut stash, 5000);
-        assert_eq!((mining.seat, &mining.gear), (0, &None));
-        mining.fit(&helix, &facts, &mut stash);
-        assert_eq!(lasers(&stash), ["Arbor MH2"; 3], "that was in another seat");
-        mining.fit(
-            &Gear {
-                at: 6000,
-                ..helix.clone()
-            },
-            &facts,
-            &mut stash,
-        );
-        assert_eq!(lasers(&stash), ["Helix II", "Arbor MH2", "Arbor MH2"]);
-        assert_eq!(
-            stash.heads(mole)[0].modules,
-            ["Rieger-C3", "Rieger-C3", "Focus III"]
-        );
-        // A name without a side is the front one.
-        mining.board(&sitting("ARGO_MOLE", "Mining Turret"), &facts, &mut stash, 7000);
-        mining.fit(&named("KLEIN-S2", &[], 8000), &facts, &mut stash);
-        assert_eq!(lasers(&stash), ["Helix II", "Klein-S2", "Arbor MH2"]);
+        assert_eq!(stash.seen(golem), None);
+        mining.fit(&pitman(6000), &facts, &mut stash);
+        assert_eq!(stash.heads(golem)[0].modules, ["Focus III", "Rieger-C3"]);
         // What it can't tell changes nothing, and neither does anything while it is off.
-        mining.fit(&named("WHATNOT", &[], 9000), &facts, &mut stash);
+        mining.fit(&named("WHATNOT", &[], 7000), &facts, &mut stash);
         stash.set_auto_read(false);
-        mining.fit(&named("IMPACT II", &[], 10_000), &facts, &mut stash);
-        assert_eq!(lasers(&stash), ["Helix II", "Klein-S2", "Arbor MH2"]);
-        // On foot there is no seat.
-        mining.board(&sitting("ARGO_MOLE", ""), &facts, &mut stash, 11_000);
-        assert_eq!(mining.seat, 1);
+        mining.fit(&named("PITMAN", &[], 8000), &facts, &mut stash);
+        assert_eq!(stash.heads(golem)[0].modules, ["Focus III", "Rieger-C3"]);
+
+        // Which of a MOLE's lasers it would be, nobody says.
+        stash.set_auto_read(true);
+        mining.board(&sitting("ARGO_MOLE"), &facts, &mut stash, 9000);
+        assert_eq!(mining.gear, None);
+        assert!(!mining.wants_laser(&facts, &stash));
+        mining.fit(&named("HELIX II", &[], 10_000), &facts, &mut stash);
+        let lasers: Vec<_> = stash.heads(mole).into_iter().map(|h| h.laser).collect();
+        assert_eq!(lasers, ["Arbor MH2"; 3]);
     }
 
     #[test]
@@ -2416,32 +2379,26 @@ mod tests {
         let facts = facts();
         let screen = Screen::new(Screen::SIZES[0]);
         let (mut mining, mut stash) = page(Sheet::Lasers);
-        let mole = facts.miner("MOLE").expect("known");
-        mining.board(&sitting("ARGO_MOLE", "Front Turret"), &facts, &mut stash, 1000);
-        mining.fit(&named("HELIX II", &["RIEGER-C3"], 2000), &facts, &mut stash);
-        assert!(stash.seen(mole, 1).is_some());
-        let press = |at: Pos2, stash: &mut Stash| {
-            for down in [None, Some(true), None, Some(false), None] {
-                let events = down.map(|down| touch::tests::finger(at, down));
-                screen.draw(events.unwrap_or_default(), |ui| {
-                    let row = Rect::from_min_size(Pos2::ZERO, vec2(940.0, 42.0));
-                    mining.auto_or_manual(ui, row, &facts, mole, stash);
-                });
-            }
+        let ship = facts.miner("PROSPECTOR").expect("known");
+        mining.board(&sitting("MISC_Prospector"), &facts, &mut stash, 1000);
+        mining.fit(&named("HELIX I", &["RIEGER-C3"], 2000), &facts, &mut stash);
+        draw(&screen, &mut mining, &mut stash, &facts, None);
+        let mut press = |x: f32, y: f32, stash: &mut Stash| {
+            tap(&screen, &mut mining, stash, &facts, pos2(x, y));
         };
-        press(pos2(170.0, 20.0), &mut stash);
-        assert!(stash.by_hand(mole) && stash.seen(mole, 1).is_none());
-        press(pos2(170.0, 20.0), &mut stash);
-        assert!(stash.by_hand(mole));
-        press(pos2(50.0, 20.0), &mut stash);
-        assert_eq!(stash.seen(mole, 1).map(|h| h.laser.as_str()), Some("Helix II"));
+        // The second row: AUTO, then MANUAL.
+        let (auto, manual) = (50.0, 170.0);
+        press(manual, 95.0, &mut stash);
+        assert!(stash.by_hand(ship) && stash.seen(ship).is_none());
+        press(manual, 95.0, &mut stash);
+        assert!(stash.by_hand(ship));
+        press(auto, 95.0, &mut stash);
+        assert_eq!(stash.seen(ship).map(|h| h.laser.as_str()), Some("Helix I"));
 
         // The second laser of the list, not the one the HUD names.
-        let at = pos2(282.0, 247.0);
-        draw(&screen, &mut mining, &mut stash, &facts, None);
-        tap(&screen, &mut mining, &mut stash, &facts, at);
-        assert!(stash.by_hand(mole));
-        assert_eq!(stash.heads(mole)[1].laser, "Lancet MH2");
+        press(282.0, 199.0, &mut stash);
+        assert!(stash.by_hand(ship));
+        assert_eq!(stash.heads(ship)[0].laser, "Lancet MH1");
     }
 
     #[test]

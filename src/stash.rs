@@ -112,8 +112,8 @@ pub struct Stash {
     miner: String,
     /// What the player set, by the vehicle.
     heads: BTreeMap<String, Vec<Head>>,
-    /// What the mining HUD named last at each seat, by the vehicle.
-    seen: BTreeMap<String, Vec<Option<Head>>>,
+    /// What the mining HUD named last, by the vehicle.
+    seen: BTreeMap<String, Head>,
     /// The vehicles where only what the player set counts, whatever the HUD names.
     by_hand: BTreeSet<String>,
     /// Read the scan number by itself.
@@ -201,10 +201,7 @@ impl Stash {
         let seen: Map<String, Value> = self
             .seen
             .iter()
-            .map(|(miner, heads)| {
-                let heads = heads.iter().map(|h| h.as_ref().map_or(Value::Null, head));
-                (miner.clone(), heads.collect())
-            })
+            .map(|(miner, h)| (miner.clone(), head(h)))
             .collect();
         let jobs: Vec<Value> = self
             .jobs
@@ -306,10 +303,7 @@ impl Stash {
                 })
                 .collect(),
             seen: each("lasers_seen")
-                .map(|(miner, v)| {
-                    let heads = v.as_array().into_iter().flatten().map(head);
-                    (miner.clone(), heads.collect())
-                })
+                .filter_map(|(miner, v)| Some((miner.clone(), head(v)?)))
                 .collect(),
             by_hand: texts(value.get("lasers_by_hand")).into_iter().collect(),
             auto_off: value.get("auto_read").and_then(Value::as_bool) == Some(false),
@@ -536,15 +530,13 @@ impl Stash {
         }
     }
 
-    /// What is fitted at each seat of a vehicle: what the mining HUD named there last, unless the
-    /// player sets it by hand, or else what they set.
+    /// What is fitted at each seat of a vehicle: what the mining HUD named last, unless the player
+    /// sets it by hand, or else what they set.
     pub fn heads(&self, miner: &Miner) -> Vec<Head> {
         let mut heads = self.picked(miner);
-        for (seat, head) in heads.iter_mut().enumerate() {
-            if let Some(seen) = self.seen(miner, seat) {
-                head.laser.clone_from(&seen.laser);
-                head.modules.clone_from(&seen.modules);
-            }
+        if let (Some(seen), Some(head)) = (self.seen(miner), heads.first_mut()) {
+            head.laser.clone_from(&seen.laser);
+            head.modules.clone_from(&seen.modules);
         }
         heads
     }
@@ -562,25 +554,23 @@ impl Stash {
             .collect()
     }
 
-    /// What the mining HUD named at a seat, if that is what counts there.
-    pub fn seen(&self, miner: &Miner, seat: usize) -> Option<&Head> {
-        let seen = self.seen.get(&miner.name).filter(|_| !self.by_hand(miner));
-        seen?.get(seat)?.as_ref()
+    /// What the mining HUD named, if that is what counts.
+    pub fn seen(&self, miner: &Miner) -> Option<&Head> {
+        self.seen.get(&miner.name).filter(|_| !self.by_hand(miner))
     }
 
-    /// Takes what the mining HUD names at a seat now.
-    pub fn see(&mut self, miner: &Miner, seat: usize, head: Head) {
-        let seen = self.seen.entry(miner.name.clone()).or_default();
-        if seat < miner.seats && seen.get(seat).and_then(Option::as_ref) != Some(&head) {
-            seen.resize(miner.seats, None);
-            seen[seat] = Some(head);
+    /// Takes what the mining HUD names now.
+    pub fn see(&mut self, miner: &Miner, head: Head) {
+        if self.seen.get(&miner.name) != Some(&head) {
+            self.seen.insert(miner.name.clone(), head);
             self.changed = true;
         }
     }
 
-    /// Whether only what the player set counts on this vehicle.
+    /// Whether only what the player set counts on this vehicle. It always does on one with several
+    /// lasers, a MOLE: the game doesn't say at which of them the player sits.
     pub fn by_hand(&self, miner: &Miner) -> bool {
-        self.by_hand.contains(&miner.name)
+        miner.seats > 1 || self.by_hand.contains(&miner.name)
     }
 
     pub fn set_by_hand(&mut self, miner: &Miner, on: bool) {
@@ -600,7 +590,7 @@ impl Stash {
     /// The player sets the laser and modules of a seat. Where the HUD named others, they know
     /// better: from then on only what they set counts, and it starts as what they saw.
     pub fn pick(&mut self, miner: &Miner, seat: usize, laser: String, modules: Vec<String>) {
-        let heads = if self.seen(miner, seat).is_some() {
+        let heads = if self.seen(miner).is_some() {
             let heads = self.heads(miner);
             self.by_hand.insert(miner.name.clone());
             heads
@@ -690,13 +680,13 @@ mod tests {
         stash.pick(mole, 1, "Helix II".to_owned(), Vec::new());
         stash.set_out(mole, 2, true);
         assert_eq!(stash.heads(mole), heads);
+        let prospector = facts.miner("PROSPECTOR").expect("known");
         let seen = Head {
-            laser: "Impact II".to_owned(),
+            laser: "Impact I".to_owned(),
             modules: vec!["Focus".to_owned()],
             out: false,
         };
-        stash.see(mole, 0, seen.clone());
-        heads[0] = seen;
+        stash.see(prospector, seen.clone());
         stash.set_by_hand(facts.miner("ROC").expect("known"), true);
         stash.set_auto_read(false);
         stash.set_rank("Eckhart Security", Some("Contractor"));
@@ -710,6 +700,8 @@ mod tests {
         assert_eq!(again.problem, None);
         assert_eq!(again.to_json(), stash.to_json());
         assert_eq!(again.heads(mole), heads);
+        assert_eq!(again.heads(prospector), [seen]);
+        assert!(again.by_hand(facts.miner("ROC").expect("known")));
         assert_eq!(again.miner(&facts).map(|m| m.name.as_str()), Some("MOLE"));
         assert!(again.is_target("Quantainium") && again.is_hunted("OptiMax"));
         assert!(!again.auto_read() && again.other_missions());
@@ -792,45 +784,43 @@ mod tests {
     #[test]
     fn what_the_hud_names_counts_until_the_player_sets_another() {
         let facts = facts();
-        let mole = facts.miner("MOLE").expect("known");
-        let lasers = |stash: &Stash| {
-            let heads = stash.heads(mole).into_iter();
-            heads.map(|h| h.laser).collect::<Vec<_>>().join(", ")
-        };
+        let [ship, mole] = ["PROSPECTOR", "MOLE"].map(|m| facts.miner(m).expect("known"));
+        let laser = |stash: &Stash| stash.heads(ship)[0].laser.clone();
         let head = |laser: &str| Head {
             laser: laser.to_owned(),
             ..Head::default()
         };
         let mut stash = Stash::default();
-        stash.pick(mole, 0, "Lancet MH2".to_owned(), Vec::new());
-        assert!(!stash.by_hand(mole), "the HUD has named none here");
-        stash.see(mole, 1, head("Helix II"));
-        assert_eq!(lasers(&stash), "Lancet MH2, Helix II, Arbor MH2");
-        // Who fires is the player's to say, and says nothing of what is fitted.
-        stash.set_out(mole, 1, true);
-        assert!(!stash.by_hand(mole) && stash.heads(mole)[1].out);
-        assert_eq!(lasers(&stash), "Lancet MH2, Helix II, Arbor MH2");
-        // By hand only what they set counts, and it is still there after.
-        stash.set_by_hand(mole, true);
-        assert_eq!(lasers(&stash), "Lancet MH2, Arbor MH2, Arbor MH2");
-        assert_eq!(stash.seen(mole, 1), None);
-        stash.see(mole, 1, head("Impact II"));
-        assert_eq!(lasers(&stash), "Lancet MH2, Arbor MH2, Arbor MH2");
-        stash.set_by_hand(mole, false);
-        assert_eq!(lasers(&stash), "Lancet MH2, Impact II, Arbor MH2");
-        // Another one where the HUD named one: that is by hand, and the rest stays as it was seen.
-        stash.see(mole, 2, head("Helix II"));
-        stash.pick(mole, 1, "Klein-S2".to_owned(), Vec::new());
-        assert!(stash.by_hand(mole));
-        assert_eq!(lasers(&stash), "Lancet MH2, Klein-S2, Helix II");
-        assert!(stash.heads(mole)[1].out);
+        stash.pick(ship, 0, "Lancet MH1".to_owned(), Vec::new());
+        assert!(!stash.by_hand(ship), "the HUD has named none yet");
+        stash.see(ship, head("Helix I"));
+        assert_eq!(laser(&stash), "Helix I");
+        // By hand only what they set counts, and neither goes.
+        stash.set_by_hand(ship, true);
+        assert_eq!((laser(&stash).as_str(), stash.seen(ship)), ("Lancet MH1", None));
+        stash.see(ship, head("Impact I"));
+        assert_eq!(laser(&stash), "Lancet MH1");
+        stash.set_by_hand(ship, false);
+        assert_eq!(laser(&stash), "Impact I");
+        // Another one than the HUD names: that is by hand.
+        stash.pick(ship, 0, "Klein-S1".to_owned(), Vec::new());
+        assert!(stash.by_hand(ship));
+        assert_eq!(laser(&stash), "Klein-S1");
 
         // Without anything set, MANUAL goes on from what was seen.
-        let prospector = facts.miner("PROSPECTOR").expect("known");
-        stash.see(prospector, 0, head("Helix I"));
-        stash.see(prospector, 4, head("Helix I"));
-        stash.set_by_hand(prospector, true);
-        assert_eq!(stash.heads(prospector), [head("Helix I")]);
+        let mut stash = Stash::default();
+        stash.see(ship, head("Helix I"));
+        stash.set_by_hand(ship, true);
+        assert_eq!(laser(&stash), "Helix I");
+
+        // A MOLE is always by hand, each laser on its own.
+        stash.see(mole, head("Helix II"));
+        assert!(stash.by_hand(mole) && stash.seen(mole).is_none());
+        stash.pick(mole, 1, "Klein-S2".to_owned(), Vec::new());
+        stash.set_out(mole, 2, true);
+        let lasers: Vec<_> = stash.heads(mole).into_iter().map(|h| (h.laser, h.out)).collect();
+        let is = [("Arbor MH2", false), ("Klein-S2", false), ("Arbor MH2", true)];
+        assert_eq!(lasers, is.map(|(laser, out)| (laser.to_owned(), out)));
     }
 
     #[test]

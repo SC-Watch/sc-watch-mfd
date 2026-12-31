@@ -13,7 +13,7 @@ use crate::stash::Head;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reading {
     Fitted(Head),
-    /// The HUD names no laser here, as at the pilot's seat of a MOLE.
+    /// The HUD names no laser.
     Nameless,
     /// It names something that can't be told.
     Unknown(String),

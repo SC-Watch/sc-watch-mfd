@@ -747,7 +747,8 @@ impl eframe::App for App {
                 self.mining.board(frame, facts, &mut self.stash, now);
                 let demo = matches!(self.link.source, Some(Source::Demo));
                 let mines = !demo && self.stash.auto_read() && self.mining.aboard(facts);
-                self.scan.ask(mines, now);
+                let laser = self.mining.wants_laser(facts, &self.stash);
+                self.scan.ask(mines, laser, now);
                 if mines && let Some(gear) = &self.scan.look(now).gear {
                     self.mining.fit(gear, facts, &mut self.stash);
                 }

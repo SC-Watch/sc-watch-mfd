@@ -119,8 +119,8 @@ pub struct Scan {
     file: Option<PathBuf>,
     looked: Option<Instant>,
     says: Says,
-    /// When it last asked, while it does.
-    asked: Option<Instant>,
+    /// When it last asked, while it does, and whether for the laser too.
+    asked: Option<(Instant, bool)>,
 }
 
 impl Scan {
@@ -147,8 +147,9 @@ impl Scan {
         &self.says
     }
 
-    /// Asks for the rock, or no longer. Called at every frame. `now` is in Unix milliseconds.
-    pub fn ask(&mut self, wanted: bool, now: i64) {
+    /// Asks for the rock, or no longer, and for the laser too where that is of use. Called at every
+    /// frame. `now` is in Unix milliseconds.
+    pub fn ask(&mut self, wanted: bool, laser: bool, now: i64) {
         let Some(file) = self.file.as_deref().map(|f| f.with_file_name("ask.json")) else {
             return;
         };
@@ -156,29 +157,32 @@ impl Scan {
             if self.asked.take().is_some() {
                 let _ = std::fs::remove_file(file);
             }
-        } else if self.asked.is_none_or(|at| at.elapsed() >= ASK_EVERY) {
+        } else if self
+            .asked
+            .is_none_or(|(at, with)| with != laser || at.elapsed() >= ASK_EVERY)
+        {
             // Also when it couldn't be written: tried again in a while.
-            self.asked = Some(Instant::now());
-            let _ = write_ask(&file, now);
+            self.asked = Some((Instant::now(), laser));
+            let _ = write_ask(&file, laser, now);
         }
     }
 }
 
 impl Drop for Scan {
     fn drop(&mut self) {
-        self.ask(false, 0);
+        self.ask(false, false, 0);
     }
 }
 
 /// Written beside it first, so that nobody reads half of it.
-fn write_ask(file: &Path, now: i64) -> std::io::Result<()> {
+fn write_ask(file: &Path, laser: bool, now: i64) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
     let ask = serde_json::json!({
         "format": FORMAT,
         "program": "SC Watch MFD",
-        "wants": ["rock"],
+        "wants": if laser { &["rock", "laser"][..] } else { &["rock"] },
         "at": now,
     });
     let new = file.with_extension("json.new");
@@ -354,26 +358,31 @@ mod tests {
         let dir = tempfile::tempdir().expect("a folder");
         let ask = dir.path().join("sc-watch").join("ask.json");
         let mut scan = Scan::at(Some(ask.with_file_name("scan.json")));
-        scan.ask(false, NOW);
+        scan.ask(false, true, NOW);
         assert!(!ask.exists());
-        scan.ask(true, NOW);
+        scan.ask(true, false, NOW);
         let text = std::fs::read_to_string(&ask).expect("written");
         let value: Value = serde_json::from_str(&text).expect("JSON");
-        assert_eq!(value["wants"][0], "rock");
+        assert_eq!(value["wants"], serde_json::json!(["rock"]));
         assert_eq!(
             (value["format"].as_u64(), value["at"].as_i64()),
             (Some(1), Some(NOW))
         );
         // Not at every frame, but again and again.
         std::fs::write(&ask, "untouched").expect("written");
-        scan.ask(true, NOW);
+        scan.ask(true, false, NOW);
         assert_eq!(std::fs::read_to_string(&ask).expect("there"), "untouched");
-        scan.asked = Instant::now().checked_sub(ASK_EVERY);
-        scan.ask(true, NOW);
+        scan.asked = Instant::now().checked_sub(ASK_EVERY).map(|at| (at, false));
+        scan.ask(true, false, NOW);
         assert_ne!(std::fs::read_to_string(&ask).expect("there"), "untouched");
-        scan.ask(false, NOW);
+        // But at once when it wants something else.
+        scan.ask(true, true, NOW);
+        let text = std::fs::read_to_string(&ask).expect("written");
+        let value: Value = serde_json::from_str(&text).expect("JSON");
+        assert_eq!(value["wants"], serde_json::json!(["rock", "laser"]));
+        scan.ask(false, true, NOW);
         assert!(!ask.exists());
-        scan.ask(true, NOW);
+        scan.ask(true, true, NOW);
         drop(scan);
         assert!(!ask.exists(), "the MFD has closed");
         let left = std::fs::read_dir(dir.path().join("sc-watch"))

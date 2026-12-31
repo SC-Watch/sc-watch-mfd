@@ -225,14 +225,14 @@ from the ATLS GEO to the MOLE, and for mining by hand.
   the MOLE). The page says how much of your laser it takes, what each gadget would change, and what
   else would do it: a module on a key, more heads on a MOLE, or a second ship.
 - **What you mine with** is under CHANGE, for each vehicle; the page picks the vehicle you sit in.
-  **AUTO** takes the laser and modules that your mining HUD names, once you look at a rock, and shows
-  them in green. Where the HUD has named none, what you set there counts. **MANUAL** takes only what
+  **AUTO** takes the laser and modules that your mining HUD names, once you look at a rock, and says
+  so in green. Where the HUD has named none, what you set there counts. **MANUAL** takes only what
   you set, whatever the HUD says, and keeps it: touching AUTO and MANUAL loses neither. If you touch
   another laser or module than the one that was read, it goes to MANUAL by itself.
-- **On a MOLE** each turret's laser is read while you sit in that turret, and stays until another is
-  read. At the pilot's seat the HUD names no laser. Which turret you are in, the page takes from the
-  name the game gives your seat (SYS shows it as SEAT); a name without left or right counts as the
-  front one. MANNED and EMPTY say who fires: the page can't see that.
+- **A MOLE's lasers you set yourself**, each turret on its own: the game doesn't say which turret you
+  are in, and at the pilot's seat the HUD names no laser at all. So a MOLE has no AUTO. MANNED and
+  EMPTY say who fires, which the page can't see either. The rock itself is still read off the HUD, in
+  a turret as at the pilot's seat.
 - **What I am after**: your target ores with the numbers to look for, for one rock and for groups. The
   ores for the blueprints you hunt are there by themselves until you have enough.
 - **Hold and refinery**: the page can't see them, so you fill them in: ADD TO HOLD on a rock, then send
