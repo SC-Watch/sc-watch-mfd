@@ -1,11 +1,13 @@
-//! What is known of the game's rocks, mining lasers and blueprints. The telemetry says nothing of
+//! What is known of the game's rocks, mining lasers, blueprints and missions. The telemetry says nothing of
 //! them, so this comes from `game-data.json`, which `scripts/game-data.py` makes from the
-//! community's data. The file lies next to the program: without it the MFD works, but the MINING
-//! and BLUEPRINTS pages have little to say.
+//! community's data. The file lies next to the program: without it the MFD works, but the MINING,
+//! BLUEPRINTS and MISSIONS pages have little to say.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+
+use crate::contracts::{self, Mission, Pool};
 
 /// What it takes to mine a rock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,15 +232,6 @@ pub struct Source {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Mission {
-    pub title: String,
-    pub giver: String,
-    /// The least standing with the giver.
-    pub rank: String,
-    pub systems: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Blueprint {
     pub name: String,
     /// The game's own id of the thing it makes.
@@ -336,7 +329,9 @@ pub struct Facts {
     pub gadgets: Vec<Gadget>,
     pub miners: Vec<Miner>,
     pub effects: Vec<Effect>,
+    /// Those that give blueprints first.
     pub missions: Vec<Mission>,
+    pub pools: Vec<Pool>,
     pub blueprints: Vec<Blueprint>,
 }
 
@@ -364,9 +359,10 @@ impl Facts {
 
     fn parse(text: &str) -> Option<Self> {
         let whole: Value = serde_json::from_str(text).ok()?;
-        if whole.get("format")?.as_u64()? != 1 {
+        if whole.get("format")?.as_u64()? != 2 {
             return None;
         }
+        let pools = list(&whole, "pools", contracts::pool)?;
         let facts = Self {
             version: string(whole.get("version")?)?,
             rocks: list(&whole, "rocks", rock)?,
@@ -380,7 +376,8 @@ impl Facts {
             })?,
             miners: list(&whole, "miners", miner)?,
             effects: list(&whole, "effects", effect)?,
-            missions: list(&whole, "missions", mission)?,
+            missions: list(&whole, "missions", |m| contracts::mission(m, &pools))?,
+            pools,
             blueprints: list(&whole, "blueprints", blueprint)?,
         };
         // Everything points to something that is there.
@@ -389,7 +386,10 @@ impl Facts {
                 && b.needs
                     .iter()
                     .all(|n| n.effects.iter().all(|e| *e < facts.effects.len()))
-        });
+        }) && facts
+            .pools
+            .iter()
+            .all(|p| p.prints.iter().all(|b| *b < facts.blueprints.len()));
         whole.then_some(facts)
     }
 
@@ -504,11 +504,11 @@ impl Facts {
     }
 }
 
-fn string(value: &Value) -> Option<String> {
+pub fn string(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
-fn text_of(value: &Value, key: &str) -> Option<String> {
+pub fn text_of(value: &Value, key: &str) -> Option<String> {
     string(value.get(key)?)
 }
 
@@ -516,12 +516,12 @@ fn number(value: &Value, key: &str) -> Option<f64> {
     value.get(key)?.as_f64()
 }
 
-fn whole(value: &Value) -> Option<u32> {
+pub fn whole(value: &Value) -> Option<u32> {
     u32::try_from(value.as_u64()?).ok()
 }
 
 /// `value[key]` as a list, or nothing if one entry isn't as expected.
-fn list<T>(value: &Value, key: &str, each: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
+pub fn list<T>(value: &Value, key: &str, each: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
     value.get(key)?.as_array()?.iter().map(each).collect()
 }
 
@@ -623,15 +623,6 @@ fn effect(value: &Value) -> Option<Effect> {
             .iter()
             .map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))
             .collect::<Option<_>>()?,
-    })
-}
-
-fn mission(value: &Value) -> Option<Mission> {
-    Some(Mission {
-        title: string(value.get(0)?)?,
-        giver: string(value.get(1)?)?,
-        rank: string(value.get(2)?)?,
-        systems: value.get(3)?.as_array()?.iter().filter_map(string).collect(),
     })
 }
 
@@ -856,6 +847,6 @@ pub mod tests {
     fn a_damaged_file_is_refused() {
         assert_eq!(Facts::parse(""), None);
         assert_eq!(Facts::parse("{}"), None);
-        assert_eq!(Facts::parse("{\"format\":2}"), None);
+        assert_eq!(Facts::parse("{\"format\":1}"), None);
     }
 }

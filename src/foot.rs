@@ -5,7 +5,8 @@
 use std::time::Instant;
 
 use eframe::egui::{
-    Align2, Color32, Painter, Pos2, Rect, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
+    Align2, Color32, Painter, Pos2, Rect, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo,
+    pos2, vec2,
 };
 use sc_telemetry_client::TrackedContract;
 use sc_telemetry_proto::v1::{ActorLocomotionState, ActorState, TelemetryStreamResponse};
@@ -18,7 +19,7 @@ use crate::gamelog::{Body, CARDS, Card, Part, Status};
 use crate::pages::time_left;
 use crate::read::{self, Level, Reading, reading};
 use crate::theme::{
-    AMBER, BRIGHT, CYAN, DIM, FAINT, LINE, MUTED, ON, PANEL, RED, ROUND, ROW, STRIP, mono, sans,
+    AMBER, BRIGHT, CYAN, DIM, FAINT, LINE, MUTED, ON, PANEL, RED, ROUND, ROW, STRIP, TEAL, mono, sans,
 };
 use crate::tiles::{self, Tile, Under, arc, fill, heading, thousands, tile, tile_frame, value};
 use crate::wheel::Wheel;
@@ -48,6 +49,8 @@ pub struct Foot {
     /// Heartbeats since the start, for the trace.
     beats: f64,
     beaten: Option<Instant>,
+    /// The player wants to see more of the contract they track. The app takes it.
+    pub contract: bool,
 }
 
 impl Foot {
@@ -71,7 +74,7 @@ impl Foot {
                 let split = room.left() + (room.width() * LEFT).round();
                 let left = room.with_max_x(split);
                 let right = room.with_min_x(split + GAP + 4.0);
-                environment(ui, right, view);
+                self.contract |= environment(ui, right, view);
                 if self.wheel.open {
                     let body = heading(ui, left, "EMOTES", None);
                     let groups: Vec<_> = emotes::GROUPS.iter().collect();
@@ -383,7 +386,8 @@ const OUTSIDE_SCALE: &[(f32, Color32)] = &[(0.0, COLD), (0.42, STRIP), (0.62, ST
 const PRESSURE_SCALE: &[(f32, Color32)] = &[(0.0, STRIP), (0.5, CYAN), (1.0, CYAN)];
 
 /// The right side: eight tiles, and under them the player's standing and their contract.
-fn environment(ui: &mut Ui, rect: Rect, view: &View<'_>) {
+/// Returns whether the tracked contract was touched.
+fn environment(ui: &mut Ui, rect: Rect, view: &View<'_>) -> bool {
     let frame = view.frame;
     let lit = blink(ui);
     let gap = 6.0;
@@ -407,7 +411,7 @@ fn environment(ui: &mut Ui, rect: Rect, view: &View<'_>) {
     let below = rect.with_min_y(tiles.bottom() + GAP);
     let split = below.left() + (below.width() * 0.44).round();
     standing(ui, below.with_max_x(split), frame);
-    contract(ui, below.with_min_x(split + GAP + 2.0), view);
+    contract(ui, below.with_min_x(split + GAP + 2.0), view)
 }
 
 /// How full the player is: the game says nothing of limits, so the MFD's own are a quarter and a
@@ -629,7 +633,8 @@ fn standing(ui: &mut Ui, rect: Rect, frame: &TelemetryStreamResponse) {
     }
 }
 
-fn contract(ui: &mut Ui, rect: Rect, view: &View<'_>) {
+/// The contract the player tracks, a key to all there is on it. Returns whether it was touched.
+fn contract(ui: &mut Ui, rect: Rect, view: &View<'_>) -> bool {
     let details = view.contract.and_then(|c| c.details.as_deref());
     // In a narrow window the heading needs all the room.
     let left = details
@@ -659,8 +664,13 @@ fn contract(ui: &mut Ui, rect: Rect, view: &View<'_>) {
             sans(14.0),
             DIM,
         );
-        return;
+        return false;
     };
+    let response = ui.interact(rect, ui.scope_id().with("contract"), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "MISSIONS"));
+    if response.is_pointer_button_down_on() {
+        painter.rect_filled(rect, ROUND, TEAL);
+    }
     let room = rect.width();
     let foot = rect.bottom() - 9.0;
     let track = Rect::from_min_max(pos2(rect.left(), foot), pos2(rect.right(), foot + 8.0));
@@ -670,8 +680,12 @@ fn contract(ui: &mut Ui, rect: Rect, view: &View<'_>) {
     } else {
         format!("{done} OF {total} OBJECTIVES DONE")
     };
-    let count = fitted(&painter, &count, sans(11.5), MUTED, room);
+    let open = if room > 200.0 { "WHAT IT GIVES  >" } else { ">" };
+    let colour = if response.hovered() { BRIGHT } else { CYAN };
+    let open = painter.layout_no_wrap(open.to_owned(), sans(11.5), colour);
+    let count = fitted(&painter, &count, sans(11.5), MUTED, room - open.size().x - 8.0);
     let count_top = foot - count.size().y - 5.0;
+    painter.galley(pos2(rect.right() - open.size().x, count_top), open, colour);
     painter.galley(pos2(rect.left(), count_top), count, MUTED);
     let fraction = (total > 0).then(|| f64::from(done) / f64::from(total));
     pips_of(&painter, track, 12.0, fraction, CYAN);
@@ -691,6 +705,7 @@ fn contract(ui: &mut Ui, rect: Rect, view: &View<'_>) {
     if let Some(objective) = &details.current_objective {
         say(&format!("› {}", objective.text), 14.0, CYAN, 3, 0.0);
     }
+    response.clicked()
 }
 
 #[cfg(test)]

@@ -102,7 +102,10 @@ pub fn section_with_note(ui: &mut Ui, title: &str, note: Option<(&str, Color32)>
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 19.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    let galley = spaced(&painter, title, sans(theme::SMALL), BRIGHT, 1.5);
+    let mut galley = spaced(&painter, title, sans(theme::SMALL), BRIGHT, 1.5);
+    if galley.size().x + 24.0 > width {
+        galley = fitted(&painter, title, sans(theme::SMALL), BRIGHT, width - 24.0);
+    }
     let tab_right = (rect.left() + galley.size().x + 24.0).min(rect.right());
     let cut = 7.0;
     painter.add(Shape::convex_polygon(
@@ -449,11 +452,6 @@ pub fn footnote(ui: &mut Ui, height: f32, text: &str, colour: Color32) {
         sans(theme::SMALL),
         colour,
     );
-}
-
-/// A plain line of text in a given colour, in the monospace body size.
-pub fn line(ui: &mut Ui, text: impl Into<String>, colour: Color32) {
-    ui.label(RichText::new(text.into()).color(colour).font(mono(theme::BODY)));
 }
 
 /// A key and its value on one line; a long value wraps under itself.

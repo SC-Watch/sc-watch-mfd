@@ -184,6 +184,8 @@ pub const LAG: Control = Control::switch(
     "v_weapon_pip_set_lead",
 )
 .words("LAG", "LEAD");
+// Taken as `single`: a pip for each weapon, against the action's `combined_weapon_group`. The SDK's
+// comment on the field says the opposite, one pip for all; not yet checked in the game.
 pub const SINGLE_PIPS: Control = Control::switch(
     "SINGLE PIPS",
     Reads::Field("wpn_single_pip"),
@@ -201,6 +203,12 @@ pub const BIG_UI: Control = Control::switch(
     Reads::Field("wpn_magnified"),
     "v_weapon_ui_scale_on",
     "v_weapon_ui_scale_off",
+);
+pub const ADVANCED_HUD: Control = Control::switch(
+    "ADVANCED HUD",
+    Reads::AdvancedHud,
+    "v_flight_advanced_hud_on",
+    "v_flight_advanced_hud_off",
 );
 
 // Modes.
@@ -270,7 +278,16 @@ pub static GROUPS: [Group; 8] = [
     },
     Group {
         name: "WEAPONS",
-        controls: &[GIMBALS, STAGGER, LAG, SINGLE_PIPS, PIP_FADE, PRECISION, BIG_UI],
+        controls: &[
+            GIMBALS,
+            STAGGER,
+            LAG,
+            SINGLE_PIPS,
+            PIP_FADE,
+            PRECISION,
+            BIG_UI,
+            ADVANCED_HUD,
+        ],
     },
     Group {
         name: "LANDING",
