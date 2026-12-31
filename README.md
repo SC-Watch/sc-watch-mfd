@@ -220,9 +220,9 @@ from the ATLS GEO to the MOLE, and for mining by hand.
   are, what is in it with its share and quality, and where such rocks are. Rocks mined by hand all
   show 3,000, and those for a ROC or an ATLS GEO 4,000: there you pick from a list.
 - **Can I break it**: type the mass, resistance and instability the game shows for the rock, or leave
-  that to **AUTO-READ** too: SC Mining Overlay 0.4.0 or later reads them off the mining HUD's RESULTS
-  panel while the MFD runs and you sit in a mining ship (so far tried with the HUDs of the Golem and
-  the MOLE). The page says how much of your laser it takes, what each gadget would change, and what
+  that to **AUTO-READ** too: SC Mining Overlay 0.4.0 or SC Watch 0.7.0 (or later) read them off the
+  mining HUD's RESULTS panel while the MFD runs and you sit in a mining ship (so far tried with the
+  HUDs of the Golem and the MOLE). The page says how much of your laser it takes, what each gadget would change, and what
   else would do it: a module on a key, more heads on a MOLE, or a second ship.
 - **What you mine with** is under CHANGE, for each vehicle; the page picks the vehicle you sit in.
   **AUTO** takes the laser and modules that your mining HUD names, once you look at a rock, and says
