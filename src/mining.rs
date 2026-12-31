@@ -16,7 +16,7 @@ use crate::panel::{
     row_key, rows, star, take,
 };
 use crate::read;
-use crate::scan::Reader;
+use crate::scan::{Hud, Measured, Reader};
 use crate::stash::{Head, Job, Stash};
 use crate::theme::{AMBER, BRIGHT, CYAN, DIM, FAINT, LINE, MUTED, ON, ON_TRACK, RED, ROW, STRIP, mono, sans};
 use crate::tiles::{heading, thousands};
@@ -85,6 +85,9 @@ pub struct Mining {
     mass: Option<f64>,
     resistance: Option<f64>,
     instability: Option<f64>,
+    /// The rock last read off the mining HUD, without the laser. Only another one takes the place of what the player
+    /// typed.
+    measured: Option<Measured>,
     /// The gadget on the rock.
     gadget: Option<String>,
     pad: Option<(Field, Pad)>,
@@ -105,6 +108,26 @@ pub struct Mining {
     sure: Sure,
     /// The vehicle last seen, so that each is only taken over once.
     class: String,
+}
+
+/// The rock without what the laser does to it: the sum on this page adds that by itself.
+fn by_itself(rock: &Measured, facts: &Facts, stash: &Stash) -> Measured {
+    let heads = stash.miner(facts).map(|m| stash.heads(m)).unwrap_or_default();
+    let lasers: Vec<_> = heads.iter().filter_map(|h| Fitted::of(facts, h)).collect();
+    let mut rock = rock.clone();
+    if let Some(change) = rock.resistance_change.take() {
+        rock.resistance = breaking::own(rock.resistance, change, &lasers, |e| e.resistance).round();
+    }
+    if let (Some(of), Some(change)) = (rock.instability, rock.instability_change.take()) {
+        let own = breaking::own(of, change, &lasers, |e| e.instability);
+        rock.instability = Some((own * 100.0).round() / 100.0);
+    }
+    rock
+}
+
+/// The numbers are the same. A letter of a word may be read otherwise the next time.
+fn same(a: &Measured, b: &Measured) -> bool {
+    (a.mass, a.resistance, a.instability) == (b.mass, b.resistance, b.instability)
 }
 
 /// The kinds of a match that share its number and count.
@@ -152,13 +175,50 @@ impl Mining {
         }
     }
 
+    /// Whether the player sits in a vehicle that mines.
+    pub fn aboard(&self, facts: &Facts) -> bool {
+        miner_of(facts, &self.class).is_some()
+    }
+
+    /// Takes over the rock that was read off the mining HUD, so that nobody has to type it.
+    pub fn see(&mut self, hud: &Hud, facts: &Facts, stash: &Stash) {
+        if !stash.auto_read() {
+            self.measured = None;
+            return;
+        }
+        let Some(rock) = hud.rock().map(|rock| by_itself(rock, facts, stash)) else {
+            return;
+        };
+        let typing = matches!(
+            self.pad,
+            Some((Field::Mass | Field::Resistance | Field::Instability, _))
+        );
+        if typing || self.measured.as_ref().is_some_and(|m| same(m, &rock)) {
+            return;
+        }
+        if self.mass != Some(rock.mass) {
+            self.gadget = None;
+        }
+        (self.mass, self.resistance) = (Some(rock.mass), Some(rock.resistance));
+        self.instability = rock.instability;
+        self.measured = Some(rock);
+    }
+
+    /// What was read, while the page still shows that and nothing the player typed since.
+    fn as_read(&self) -> Option<&Measured> {
+        self.measured.as_ref().filter(|m| {
+            (self.mass, self.resistance, self.instability)
+                == (Some(m.mass), Some(m.resistance), m.instability)
+        })
+    }
+
     /// Shows a scan number. The mass and the rest that were typed for a rock of another kind go.
     fn show(&mut self, number: Option<u32>, facts: &Facts) {
         let kind = number.and_then(|n| Some(facts.identify(n).first()?.rock));
         if kind.is_some() {
             if self.kind.is_some() && self.kind != kind {
                 (self.mass, self.resistance, self.instability) = (None, None, None);
-                self.gadget = None;
+                (self.gadget, self.measured) = (None, None);
             }
             self.kind = kind;
         }
@@ -339,7 +399,11 @@ impl Mining {
     }
 
     fn breaking(&mut self, ui: &mut Ui, rect: Rect, facts: &Facts, stash: &mut Stash) {
-        let mut rest = heading(ui, rect, "CAN I BREAK IT", Some(("TOUCH TO TYPE", DIM)));
+        let note = match self.as_read() {
+            Some(_) => ("READ OFF YOUR HUD", ON),
+            None => ("TOUCH TO TYPE", DIM),
+        };
+        let mut rest = heading(ui, rect, "CAN I BREAK IT", Some(note));
         let boxes = take(&mut rest, 48.0, 5.0);
         let numbers = [
             ("MASS", self.mass, "kg", Field::Mass),
@@ -505,7 +569,7 @@ impl Mining {
             } else {
                 (
                     "HOW HEAVY IS IT?",
-                    "Type the mass and the resistance the game shows for the rock.",
+                    "Type the mass and the resistance the game shows for the rock. SC Mining Overlay 0.4.0 reads them for you.",
                 )
             };
             put(
@@ -522,8 +586,15 @@ impl Mining {
             return;
         };
         let is = takes.verdict();
-        let colour = verdict_colour(is);
+        let game = self
+            .as_read()
+            .map(|m| m.verdict.as_str())
+            .filter(|v| !v.is_empty());
+        // The sum is only about power. The game may know better.
+        let doubt = is == Verdict::Yes && game == Some("IMPOSSIBLE");
+        let colour = if doubt { AMBER } else { verdict_colour(is) };
         let (title, fill) = match is {
+            Verdict::Yes if doubt => ("ENOUGH POWER, BUT…", AMBER_FILL),
             Verdict::Yes => ("YOU CAN BREAK IT", ON_TRACK.gamma_multiply(0.6)),
             Verdict::Close => ("IT WILL BE CLOSE", AMBER_FILL),
             Verdict::No => ("CAN'T BREAK IT", RED_FILL),
@@ -552,8 +623,12 @@ impl Mining {
             room,
         );
 
-        let (advice, tone) = self.advice(facts, rock, is, takes.weak, lasers, seats, gadget.is_some());
-        let foot = self.instability.map(|of| {
+        let (advice, tone) = if doubt {
+            ("The game calls it IMPOSSIBLE.".to_owned(), AMBER)
+        } else {
+            self.advice(facts, rock, is, takes.weak, lasers, seats, gadget.is_some())
+        };
+        let shaky = self.instability.map(|of| {
             let after = breaking::instability(of, lasers, gadget);
             format!(
                 "Instability {} with your laser: {}",
@@ -561,16 +636,18 @@ impl Mining {
                 long(after.round())
             )
         });
+        let game = game
+            .filter(|_| !doubt)
+            .map(|word| format!("The game says {word}."));
+        let foot = match (game, shaky) {
+            (Some(game), Some(shaky)) => Some(format!("{game} {shaky}")),
+            (game, shaky) => game.or(shaky),
+        };
         let track = Rect::from_min_max(
             pos2(inner.left(), rect.bottom() - 12.0),
             pos2(inner.right(), rect.bottom() - 6.0),
         );
-        let lines = if rect.height() > 90.0 && foot.is_some() {
-            1
-        } else {
-            2
-        };
-        let text = paragraph(&painter, &advice, sans(12.0), tone, inner.width(), lines);
+        let text = paragraph(&painter, &advice, sans(12.0), tone, inner.width(), 2);
         let under = inner.top() + 26.0;
         let mut y = under + text.size().y;
         painter.galley(pos2(inner.left(), under), text, tone);
@@ -2035,6 +2112,65 @@ mod tests {
         stash.set_auto_read(false);
         mining.hear(&reads(3400), &facts, &stash);
         assert_eq!(mining.number, Some(3170));
+    }
+
+    #[test]
+    fn a_rock_on_the_hud_fills_the_boxes_in() {
+        let facts = facts();
+        let mut stash = Stash::default();
+        stash.set_miner("GOLEM");
+        let mut mining = Mining::default();
+        let gold = |resistance, changes: (Option<f64>, Option<f64>), instability| {
+            Hud::Shows(Measured {
+                name: "GOLD (ORE)".to_owned(),
+                mass: 3122.0,
+                resistance,
+                resistance_change: changes.0,
+                instability: Some(instability),
+                instability_change: changes.1,
+                verdict: "IMPOSSIBLE".to_owned(),
+            })
+        };
+        let of = |m: &Mining| (m.mass, m.resistance, m.instability);
+        let is = (Some(3122.0), Some(42.0), Some(121.57));
+        // The same rock from afar and up close, where the HUD has the laser in its numbers.
+        mining.see(&gold(42.0, (None, None), 121.57), &facts, &stash);
+        assert_eq!(of(&mining), is);
+        assert!(mining.as_read().is_some());
+        mining.see(&gold(53.0, (Some(24.0), Some(34.0)), 164.12), &facts, &stash);
+        assert_eq!(of(&mining), is);
+
+        // What the player types stays until there is another rock.
+        mining.resistance = Some(40.0);
+        assert!(mining.as_read().is_none());
+        mining.see(&gold(53.0, (Some(24.0), Some(34.0)), 164.12), &facts, &stash);
+        assert_eq!(mining.resistance, Some(40.0));
+        mining.see(&Hud::Empty, &facts, &stash);
+        mining.see(&Hud::Unread, &facts, &stash);
+        assert_eq!(mining.resistance, Some(40.0));
+        mining.gadget = Some("Sabir".to_owned());
+        let Hud::Shows(mut next) = gold(10.0, (None, None), 30.5) else {
+            unreachable!()
+        };
+        next.mass = 900.0;
+        let next = Hud::Shows(next);
+        mining.open_pad(Field::Mass);
+        mining.see(&next, &facts, &stash);
+        assert_eq!(mining.mass, Some(3122.0), "not while the player types");
+        mining.leave();
+        mining.see(&next, &facts, &stash);
+        assert_eq!(of(&mining), (Some(900.0), Some(10.0), Some(30.5)));
+        assert_eq!(mining.gadget, None, "that was on the other rock");
+
+        // A scan number of another kind clears the page, and the rock comes back.
+        mining.show(Some(3170), &facts);
+        mining.show(Some(4240), &facts);
+        assert_eq!(mining.mass, None);
+        mining.see(&next, &facts, &stash);
+        assert_eq!(mining.mass, Some(900.0));
+        stash.set_auto_read(false);
+        mining.see(&gold(42.0, (None, None), 121.57), &facts, &stash);
+        assert_eq!(mining.mass, Some(900.0));
     }
 
     #[test]

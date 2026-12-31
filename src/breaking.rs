@@ -2,9 +2,10 @@
 //!
 //! A rock gives way when the power that gets into it reaches a fifth of its mass in kilograms.
 //! Resistance keeps some of the power out, and the laser, its modules and a gadget on the rock
-//! change that resistance. The numbers are in the game's files, but not how several changes come
-//! together: some of the community's calculators add them up, others multiply them. Both ways are
-//! worked out here, and where they differ the player is told the worse one.
+//! change that resistance. The game multiplies what a laser and its modules change, as its mining
+//! HUD shows. For a gadget that hasn't been seen: some of the community's calculators add it,
+//! others multiply. Both ways are worked out here, and where they differ the player is told the
+//! worse one.
 
 use crate::facts::{Effects, Facts, Gadget, Laser, Module};
 use crate::stash::Head;
@@ -43,30 +44,28 @@ impl<'a> Fitted<'a> {
     }
 }
 
-/// How several changes in per cent come together: the two ways, the smaller result first.
-fn together(changes: impl Iterator<Item = f64>) -> (f64, f64) {
-    let (mut added, mut multiplied) = (0.0, 1.0);
-    for change in changes {
-        added += change / 100.0;
-        multiplied *= 1.0 + change / 100.0;
-    }
-    let (added, multiplied) = (f64::max(1.0 + added, 0.0), f64::max(multiplied, 0.0));
-    (added.min(multiplied), added.max(multiplied))
+fn factor(percent: f64) -> f64 {
+    1.0 + percent / 100.0
 }
 
+/// What the laser and its modules make of a value.
+fn fitted_factor(fitted: &Fitted<'_>, active: bool, which: fn(&Effects) -> f64) -> f64 {
+    let modules = fitted.working(active).map(|m| factor(which(&m.effects)));
+    factor(which(&fitted.laser.effects)) * modules.product::<f64>()
+}
+
+/// The same with a gadget, the two ways it may come in, the smaller result first.
 fn changes(
     fitted: &Fitted<'_>,
     gadget: Option<&Gadget>,
     active: bool,
     which: fn(&Effects) -> f64,
 ) -> (f64, f64) {
-    let modules = fitted.working(active).map(|m| which(&m.effects));
-    let gadget = gadget.map(|g| which(&g.effects));
-    together(
-        std::iter::once(which(&fitted.laser.effects))
-            .chain(modules)
-            .chain(gadget),
-    )
+    let bare = fitted_factor(fitted, active, which);
+    let gadget = gadget.map_or(0.0, |g| which(&g.effects));
+    let added = f64::max(bare + gadget / 100.0, 0.0);
+    let multiplied = f64::max(bare * factor(gadget), 0.0);
+    (added.min(multiplied), added.max(multiplied))
 }
 
 /// What the player reads off the rock.
@@ -90,7 +89,7 @@ pub struct Takes {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
     Yes,
-    /// It hangs on which way of working it out is right.
+    /// It hangs on how the gadget comes in.
     Close,
     No,
 }
@@ -154,6 +153,23 @@ pub fn instability(of: f64, lasers: &[Fitted<'_>], gadget: Option<&Gadget>) -> f
     of * factors
         .fold(None, |most: Option<f64>, f| Some(most.map_or(f, |m| m.max(f))))
         .unwrap_or(1.0)
+}
+
+/// What a rock has by itself, when the HUD shows `value` with the lasers' `change` in it, in per
+/// cent. The HUD cuts the change to a whole number: 25 is shown as 24 or as 25. So where one of the
+/// lasers has that change, its own number is taken.
+pub fn own(value: f64, change: f64, lasers: &[Fitted<'_>], which: fn(&Effects) -> f64) -> f64 {
+    let is_it = |f: &f64| {
+        let percent = (f - 1.0) * 100.0;
+        let cut = percent.abs() - change.abs();
+        percent.signum() == change.signum() && (-0.01..1.01).contains(&cut)
+    };
+    let factor = lasers
+        .iter()
+        .flat_map(|fitted| [false, true].map(|active| fitted_factor(fitted, active, which)))
+        .find(is_it)
+        .unwrap_or_else(|| factor(change));
+    if factor > 0.0 { value / factor } else { value }
 }
 
 /// What helps, in a word or two: `EASIER, WILDER`.
@@ -333,6 +349,23 @@ mod tests {
         };
         let takes = takes(solid, &arbor, None, false).expect("a sum");
         assert_eq!((takes.verdict(), takes.percent()), (Verdict::No, 9999));
+    }
+
+    #[test]
+    fn the_hud_has_the_laser_in_its_numbers() {
+        // A rock seen in a Golem on 2026-12-31: 42 % and 121.57 from 61 m, 53 % (+24 %) and
+        // 164.12 (+34 %) from 13 m.
+        let facts = facts();
+        let pitman = [Fitted::of(&facts, &head("Pitman", &["Focus III", "Rieger-C3"])).expect("known")];
+        let resistance = own(53.0, 24.0, &pitman, |e| e.resistance);
+        assert!((resistance - 42.4).abs() < 1e-9, "{resistance}");
+        let instability = own(164.12, 34.0, &pitman, |e| e.instability);
+        assert!((instability - 121.57).abs() < 0.001, "{instability}");
+        assert!((own(164.12, 35.0, &pitman, |e| e.instability) - 121.57).abs() < 0.001);
+        // Another laser than the one set here: what the HUD says is all there is.
+        assert!((own(35.0, -30.0, &pitman, |e| e.resistance) - 50.0).abs() < 1e-9);
+        assert!((own(62.0, 24.0, &[], |e| e.resistance) - 50.0).abs() < 1e-9);
+        assert!((own(62.0, -100.0, &[], |e| e.resistance) - 62.0).abs() < 1e-9);
     }
 
     #[test]

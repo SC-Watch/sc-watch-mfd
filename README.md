@@ -207,7 +207,9 @@ from the ATLS GEO to the MOLE, and for mining by hand.
   they read the number off your screen and pass it on. The page then shows the rock, how many there
   are, what is in it with its share and quality, and where such rocks are. Rocks mined by hand all
   show 3,000, and those for a ROC or an ATLS GEO 4,000: there you pick from a list.
-- **Can I break it**: type the mass, resistance and instability the game shows for the rock. The page
+- **Can I break it**: type the mass, resistance and instability the game shows for the rock, or leave
+  that to **AUTO-READ** too: SC Mining Overlay 0.4.0 or later reads them off the mining HUD's RESULTS
+  panel while the MFD runs and you sit in a mining ship (so far tried with the Golem's). The page
   says how much of your laser it takes, what each gadget would change, and what else would do it: a
   module on a key, more heads on a MOLE, or a second ship. Set your laser and modules once under
   CHANGE, for each vehicle; the page picks the vehicle you sit in.
@@ -220,7 +222,13 @@ from the ATLS GEO to the MOLE, and for mining by hand.
 players' calculators use (laser power needed = mass × 0.2, less what the rock resists), and where
 those differ on how a gadget and a laser add up, it shows the worse answer. It hasn't been checked on
 real rocks: if it is wrong for yours, please say so in
-[Issues](https://github.com/SC-Watch/sc-watch-mfd/issues) with the numbers.
+[Issues](https://github.com/SC-Watch/sc-watch-mfd/issues) with the numbers. When the game itself calls
+a rock IMPOSSIBLE, the page says so even where the sum finds enough power.
+
+**Within your laser's range the game's numbers have the laser in them.** The mining HUD then shows a
+change beside the resistance and the instability (+24%) and has it in the number after it already. What
+AUTO-READ takes over is the rock's own number, without the laser, as the page adds yours by itself. If
+you type them, take the numbers from out of range, where no change is shown.
 
 ## The blueprints page
 
@@ -348,14 +356,16 @@ desktops or Windows yet: click the game after you tap the MFD.
   Delete them whenever you like.
 - With AUTO-READ, it reads the scan number from `sc-watch/scan.json`, a small file that SC Mining
   Overlay or SC Watch writes in your session's own folder (`$XDG_RUNTIME_DIR`; Windows: the temporary
-  folder). It doesn't look at the screen itself.
+  folder). It doesn't look at the screen itself. While you sit in a mining ship it writes `ask.json`
+  beside it every few seconds, which holds its name and the time and asks for the rock's numbers too;
+  the file goes when you leave the ship or close the MFD.
 - For [ship models](#ship-shapes) of yours, it looks at the names of the files in its own folder and in
   `sc-watch-mfd/ships`, or in the folder you gave, and in the folders in them. It reads the model of
   the ship you are in. It never changes or sends any.
 - Apart from those, its own `game-data.json` and KDE's window rules (below) it reads no other files, and it
   never opens or looks at the game's running program.
 - It keeps the passphrase in memory only. It never writes it to disk, logs it or shows it.
-- Apart from `player.json` and those two it writes only two things, when you ask for them: the action list with
+- Apart from `player.json`, those two and `ask.json` it writes only two things, when you ask for them: the action list with
   `--list-actions`, and one rule in KDE's window rules with KEEP THE GAME IN FOCUS. On KDE it also
   reads those rules, to show whether the switch is on. The PERFORMANCE tab's graphs hold the last two minutes of figures in
   memory only; they are gone when the MFD closes.

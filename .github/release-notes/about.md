@@ -20,8 +20,10 @@ the on-foot and blueprint pages it reads the game's `Game.log`, and takes from i
 character's items, injuries, treatment and death, and the blueprints you received, those also from the
 older logs in `logbackups`. It never changes, copies or sends a log, and `--no-game-log` turns it off.
 For ship models of your own it looks at the names of the files in its own folder and its `ships`
-folder, and reads the model of the ship you are in. For AUTO-READ it reads the scan number that SC
-Mining Overlay or SC Watch leaves in a small file; it doesn't look at the screen itself. It keeps your
+folder, and reads the model of the ship you are in. For AUTO-READ it reads the scan number, and what
+the mining HUD says of the rock, that SC Mining Overlay or SC Watch leaves in a small file; it doesn't look
+at the screen itself. While you sit in a mining ship it asks for the rock with a small file of its own
+beside it, `ask.json`, which holds its name and the time and goes when you leave the ship. It keeps your
 mining set-up, targets, hold, refinery jobs, hunts and the names of your blueprints in one file on your
 computer, `player.json`, and what the SHOPS page was told in `shops-list.json` and `shops.json` beside it.
 Apart from that it writes only two things, when you ask for them: the action

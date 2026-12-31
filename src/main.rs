@@ -174,9 +174,15 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    // For Windows and X11. On Wayland the desktop takes the icon from the menu entry named after
+    // the app id, which SC All-In-One writes.
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("our own picture");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(focus::TITLE)
+            .with_app_id("sc-watch-mfd")
+            .with_icon(icon)
             .with_inner_size(scale::DEFAULT)
             .with_min_inner_size(scale::LEAST),
         ..Default::default()

@@ -1,6 +1,9 @@
-//! The scan number that SC Mining Overlay or SC Watch reads off the game's screen. Whichever runs
-//! writes it to a small file in the player's folder for such things, and this reads it from there:
-//! no network, and nothing of the screen itself.
+//! What SC Mining Overlay or SC Watch reads off the game's screen: the scan number, and what the
+//! mining HUD says of the rock. Whichever runs writes it to a small file in the player's folder
+//! for such things, and this reads it from there: no network, and nothing of the screen itself.
+//!
+//! The rock costs them some work, so they only read it while they are asked to: with a second small
+//! file beside the first, that is written again every few seconds and gone when nobody asks.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -28,10 +31,47 @@ impl Reader {
     }
 }
 
+/// What the mining HUD says of a rock. While the laser reaches it, the HUD also shows by how many
+/// percent the laser changes a value, and the value has that change in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Measured {
+    pub name: String,
+    pub mass: f64,
+    /// In percent.
+    pub resistance: f64,
+    pub resistance_change: Option<f64>,
+    pub instability: Option<f64>,
+    pub instability_change: Option<f64>,
+    /// The game's word for how hard it is: "EASY", "IMPOSSIBLE".
+    pub verdict: String,
+}
+
+/// The rock, as far as the program that runs can tell.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Hud {
+    /// None runs, or it is one that doesn't read the rock.
+    #[default]
+    Unread,
+    /// It reads, and there is no rock on the HUD now.
+    Empty,
+    Shows(Measured),
+}
+
+impl Hud {
+    pub fn rock(&self) -> Option<&Measured> {
+        match self {
+            Hud::Shows(rock) => Some(rock),
+            _ => None,
+        }
+    }
+}
+
 const FORMAT: u64 = 1;
 /// The programs write at least every five seconds. One that is this late has stopped.
 const LATE_MS: u64 = 12_000;
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// They take an ask that is 12 seconds old for one of a program that has stopped.
+const ASK_EVERY: Duration = Duration::from_secs(4);
 /// Far more than such a file has.
 const MOST_BYTES: u64 = 4096;
 
@@ -50,31 +90,75 @@ pub struct Scan {
     file: Option<PathBuf>,
     looked: Option<Instant>,
     is: Reader,
+    hud: Hud,
+    /// When it last asked, while it does.
+    asked: Option<Instant>,
 }
 
 impl Scan {
     pub fn usual() -> Self {
-        Self {
-            file: usual_file(),
-            ..Self::default()
-        }
+        Self::at(usual_file())
+    }
+
+    fn at(file: Option<PathBuf>) -> Self {
+        let mut scan = Self::default();
+        scan.file = file;
+        scan
     }
 
     /// Looks at the file, at most four times a second. `now` is in Unix milliseconds.
-    pub fn look(&mut self, now: i64) -> &Reader {
+    pub fn look(&mut self, now: i64) -> (&Reader, &Hud) {
         if self.looked.is_none_or(|at| at.elapsed() >= LOOK_EVERY) {
             self.looked = Some(Instant::now());
-            self.is = self
+            (self.is, self.hud) = self
                 .file
                 .as_deref()
                 .and_then(|f| read(f, now))
                 .unwrap_or_default();
         }
-        &self.is
+        (&self.is, &self.hud)
+    }
+
+    /// Asks for the rock, or no longer. Called at every frame. `now` is in Unix milliseconds.
+    pub fn ask(&mut self, wanted: bool, now: i64) {
+        let Some(file) = self.file.as_deref().map(|f| f.with_file_name("ask.json")) else {
+            return;
+        };
+        if !wanted {
+            if self.asked.take().is_some() {
+                let _ = std::fs::remove_file(file);
+            }
+        } else if self.asked.is_none_or(|at| at.elapsed() >= ASK_EVERY) {
+            // Also when it couldn't be written: tried again in a while.
+            self.asked = Some(Instant::now());
+            let _ = write_ask(&file, now);
+        }
     }
 }
 
-fn read(file: &Path, now: i64) -> Option<Reader> {
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.ask(false, 0);
+    }
+}
+
+/// Written beside it first, so that nobody reads half of it.
+fn write_ask(file: &Path, now: i64) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let ask = serde_json::json!({
+        "format": FORMAT,
+        "program": "SC Watch MFD",
+        "wants": ["rock"],
+        "at": now,
+    });
+    let new = file.with_extension("json.new");
+    std::fs::write(&new, format!("{ask}\n"))?;
+    std::fs::rename(new, file)
+}
+
+fn read(file: &Path, now: i64) -> Option<(Reader, Hud)> {
     // Nothing else belongs here, so anything large is not read.
     if std::fs::metadata(file).ok()?.len() > MOST_BYTES {
         return None;
@@ -82,7 +166,7 @@ fn read(file: &Path, now: i64) -> Option<Reader> {
     parse(&std::fs::read_to_string(file).ok()?, now)
 }
 
-fn parse(text: &str, now: i64) -> Option<Reader> {
+fn parse(text: &str, now: i64) -> Option<(Reader, Hud)> {
     let value: Value = serde_json::from_str(text).ok()?;
     if value.get("format")?.as_u64()? != FORMAT {
         return None;
@@ -93,12 +177,33 @@ fn parse(text: &str, now: i64) -> Option<Reader> {
     }
     let program: String = value.get("program")?.as_str()?.chars().take(40).collect();
     let signal = value.get("signal").and_then(Value::as_u64);
-    Some(
-        match signal.and_then(|s| u32::try_from(s).ok()).filter(|s| *s > 0) {
-            Some(number) => Reader::Reads(number, program),
-            None => Reader::Looking(program),
-        },
-    )
+    let reader = match signal.and_then(|s| u32::try_from(s).ok()).filter(|s| *s > 0) {
+        Some(number) => Reader::Reads(number, program),
+        None => Reader::Looking(program),
+    };
+    let hud = match value.get("rock") {
+        None => Hud::Unread,
+        Some(rock) => measured(rock).map_or(Hud::Empty, Hud::Shows),
+    };
+    Some((reader, hud))
+}
+
+/// The rock, if its numbers can be true.
+fn measured(rock: &Value) -> Option<Measured> {
+    let number = |key: &str| rock.get(key).and_then(Value::as_f64);
+    let word = |key: &str| {
+        let text = rock.get(key).and_then(Value::as_str).unwrap_or_default();
+        text.chars().filter(|c| !c.is_control()).take(30).collect()
+    };
+    Some(Measured {
+        name: word("name"),
+        mass: number("mass").filter(|m| (0.0..1e7).contains(m))?,
+        resistance: number("resistance").filter(|r| (0.0..=100.0).contains(r))?,
+        resistance_change: number("resistance_change"),
+        instability: number("instability").filter(|i| (0.0..1e7).contains(i)),
+        instability_change: number("instability_change"),
+        verdict: word("verdict"),
+    })
 }
 
 #[cfg(test)]
@@ -116,6 +221,7 @@ mod tests {
             )
         };
         let name = || "SC Mining Overlay".to_owned();
+        let parse = |text: &str, now| parse(text, now).map(|(reader, _)| reader);
         assert_eq!(parse(&file("3170", 100), NOW), Some(Reader::Reads(3170, name())));
         assert_eq!(parse(&file("null", 100), NOW), Some(Reader::Looking(name())));
         assert_eq!(parse(&file("3170", 60_000), NOW), None, "it has stopped");
@@ -132,21 +238,82 @@ mod tests {
     }
 
     #[test]
+    fn the_rock_comes_with_it_when_it_is_read() {
+        let hud = |rock: &str| {
+            let text = format!("{{\"format\":1,\"program\":\"x\",\"signal\":null,\"at\":{NOW}{rock}}}");
+            parse(&text, NOW).map(|(_, hud)| hud)
+        };
+        assert_eq!(hud(""), Some(Hud::Unread), "an older program");
+        assert_eq!(hud(",\"rock\":null"), Some(Hud::Empty));
+        let gold = ",\"rock\":{\"name\":\"GOLD (ORE)\",\"mass\":3122,\"resistance\":53,\
+                    \"resistance_change\":24,\"instability\":164.12,\"instability_change\":null,\
+                    \"verdict\":\"IMPOSSIBLE\"}";
+        let is = Measured {
+            name: "GOLD (ORE)".to_owned(),
+            mass: 3122.0,
+            resistance: 53.0,
+            resistance_change: Some(24.0),
+            instability: Some(164.12),
+            instability_change: None,
+            verdict: "IMPOSSIBLE".to_owned(),
+        };
+        assert_eq!(hud(gold), Some(Hud::Shows(is)));
+        for bad in [
+            gold.replace("53", "153"),
+            gold.replace("3122", "-1"),
+            gold.replace("3122", "\"much\""),
+            ",\"rock\":7".to_owned(),
+        ] {
+            assert_eq!(hud(&bad), Some(Hud::Empty), "{bad}");
+        }
+    }
+
+    #[test]
+    fn it_asks_for_the_rock_only_while_it_wants_it() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let ask = dir.path().join("sc-watch").join("ask.json");
+        let mut scan = Scan::at(Some(ask.with_file_name("scan.json")));
+        scan.ask(false, NOW);
+        assert!(!ask.exists());
+        scan.ask(true, NOW);
+        let text = std::fs::read_to_string(&ask).expect("written");
+        let value: Value = serde_json::from_str(&text).expect("JSON");
+        assert_eq!(value["wants"][0], "rock");
+        assert_eq!(
+            (value["format"].as_u64(), value["at"].as_i64()),
+            (Some(1), Some(NOW))
+        );
+        // Not at every frame, but again and again.
+        std::fs::write(&ask, "untouched").expect("written");
+        scan.ask(true, NOW);
+        assert_eq!(std::fs::read_to_string(&ask).expect("there"), "untouched");
+        scan.asked = Instant::now().checked_sub(ASK_EVERY);
+        scan.ask(true, NOW);
+        assert_ne!(std::fs::read_to_string(&ask).expect("there"), "untouched");
+        scan.ask(false, NOW);
+        assert!(!ask.exists());
+        scan.ask(true, NOW);
+        drop(scan);
+        assert!(!ask.exists(), "the MFD has closed");
+        let left = std::fs::read_dir(dir.path().join("sc-watch"))
+            .expect("there")
+            .count();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
     fn without_the_file_the_reader_is_missing() {
         let dir = tempfile::tempdir().expect("a folder");
         let file = dir.path().join("scan.json");
-        let mut scan = Scan {
-            file: Some(file.clone()),
-            ..Scan::default()
-        };
-        assert_eq!(scan.look(NOW), &Reader::Missing);
+        let mut scan = Scan::at(Some(file.clone()));
+        assert_eq!(scan.look(NOW).0, &Reader::Missing);
         let text = format!("{{\"format\":1,\"program\":\"SC Watch\",\"signal\":4240,\"at\":{NOW}}}");
         std::fs::write(&file, text).expect("written");
-        assert_eq!(scan.look(NOW), &Reader::Missing, "it looked a moment ago");
+        assert_eq!(scan.look(NOW).0, &Reader::Missing, "it looked a moment ago");
         scan.looked = None;
-        assert_eq!(scan.look(NOW).number(), Some(4240));
+        assert_eq!(scan.look(NOW).0.number(), Some(4240));
         std::fs::write(&file, " ".repeat(5000)).expect("written");
         scan.looked = None;
-        assert_eq!(scan.look(NOW), &Reader::Missing);
+        assert_eq!(scan.look(NOW).0, &Reader::Missing);
     }
 }
